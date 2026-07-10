@@ -1,0 +1,43 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+backend/venv/
+backend/.venv/
+
+# Environment and secrets
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.crt
+
+# Logs and runtime output
+*.log
+logs.txt
+logs.txt.txt
+GEMINI.md
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Build artifacts
+build/
+dist/
+site/
+node_modules/

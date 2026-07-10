@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CinemaBook</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .seat-selection-container {
+            perspective: 1000px;
+        }
+        .screen {
+            background: #fff;
+            height: 120px;
+            width: 100%;
+            margin: 2rem 0 3rem;
+            transform: rotateX(-45deg);
+            box-shadow: 0 3px 10px rgba(255, 255, 255, 0.7);
+            border-radius: 50%/20px;
+            color: var(--dark-bg);
+            font-size: 1.5rem;
+            letter-spacing: 0.5rem;
+        }
+        .seats-grid {
+            display: block;
+        }
+        .seats-row {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 1rem;
+            transform: skewX(-15deg);
+        }
+        .seat {
+            background-color: #444450;
+            height: 28px;
+            width: 35px;
+            margin: 3px;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            transition: all 0.3s ease;
+            color: transparent; /* Hide seat numbers by default */
+        }
+        .seat:nth-child(3) { margin-right: 1.5rem; }
+        .seat:nth-child(8) { margin-left: 1.5rem; }
+        .seat.selected { background-color: var(--success-color); }
+        .seat.booked { background-color: var(--text-secondary); cursor: not-allowed; }
+        .seat:not(.booked):hover { cursor: pointer; transform: scale(1.2); }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar" id="navbar">
+        <div class="container nav-container">
+            <div class="logo" data-page="home">
+                <i class="fas fa-film"></i>
+                <span>CinemaBook</span>
+            </div>
+            <div class="city-selection-header">
+                <i class="fas fa-map-marker-alt"></i>
+                <select id="citySelectHeader"></select>
+            </div>
+            <ul class="nav-links" id="navLinks">
+                <!-- This will be dynamically populated by app.js -->
+            </ul>
+            <div class="mobile-menu-toggle" id="mobileMenuToggle">
+                <i class="fas fa-bars"></i>
+            </div>
+        </div>
+    </nav>
+
+    <main id="mainContent" class="container"></main>
+
+    <footer class="footer">
+        <p>&copy; 2024 CinemaBook. All rights reserved.</p>
+    </footer>
+
+    <!-- Universal Modal for all forms -->
+    <div id="universalModal" class="modal-overlay">
+        <div class="modal-content" id="modalContent">
+            <!-- Dynamic Content will be rendered here by JavaScript -->
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+
+</body>
+</html>
