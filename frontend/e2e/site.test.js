@@ -456,6 +456,10 @@ describe("accessibility and phone layout", () => {
     await page.getByRole("button", { name: "Proceed to payment" }).click();
     await page.getByRole("timer").waitFor();
     await checkWidth("checkout");
+    await page.getByRole("button", { name: /^Pay ₹/ }).click();
+    await page.getByRole("button", { name: "Approve payment" }).click();
+    await page.getByRole("heading", { name: "You’re booked" }).waitFor();
+    await checkWidth("ticket");
     await page.goto(`${SITE}/movies/1`);
     await checkWidth("movie");
     await page.goto(`${SITE}/tickets`);
