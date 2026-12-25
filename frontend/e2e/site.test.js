@@ -26,9 +26,10 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function open(path, { as, phone, ...options } = {}) {
+async function open(path, { as, phone, theme, ...options } = {}) {
   const context = await browser.newContext({ ...(phone && PHONE), ...options, storageState: as && sessions[as] });
   // axe is added from here, which the page's own content policy would refuse.
+  if (theme) await context.addInitScript((choice) => localStorage.setItem("theme", choice), theme);
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   page.problems = [];
@@ -63,10 +64,10 @@ async function openSeats(page, matches) {
 describe("booking", () => {
   test("on a phone: browse, log in midway, book, open the ticket, cancel", async () => {
     const page = await open("/", { phone: true, timezoneId: "America/New_York" });
-    await page.locator(".movie-card", { hasText: "Kolkata Nights" }).click();
+    await page.locator(".movie-card", { hasText: "Kolkata Nights" }).first().click();
     const showtime = page.locator(".time").last();
     const shownTime = await showtime.locator("strong").innerText();
-    assert.match(shownTime, /^(11:00 am|3:00 pm|7:00 pm)$/i, "theater time, whatever the visitor time zone");
+    assert.match(shownTime, /^(11:00\sam|3:00\spm|7:00\spm)$/i, "theater time, whatever the visitor time zone");
     await showtime.tap();
 
     const seats = page.locator(".seat-map .seat:enabled");
@@ -170,18 +171,18 @@ describe("booking", () => {
 
 test("search and filters narrow the list, and stay after a refresh", async () => {
   const page = await open("/");
-  const cards = page.locator(".movie-card");
-  await cards.first().waitFor();
-  const everything = await cards.count();
-  await page.getByLabel("Genre").selectOption("Comedy");
-  await page.getByText("1 movie found").waitFor();
-  assert.ok(everything > 1);
+  await page.getByRole("button", { name: "Comedy" }).click();
+  await page.getByText("3 movies found").waitFor();
+  assert.equal(await page.locator(".movie-card").count(), 3);
   await page.reload();
+  await page.getByText("3 movies found").waitFor();
+  await page.getByRole("searchbox").fill("hindi");
   await page.getByText("1 movie found").waitFor();
   await page.getByRole("searchbox").fill("zzz");
   await page.getByText("No movie matches").waitFor();
-  await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.waitForFunction((count) => document.querySelectorAll(".movie-card").length === count, everything);
+  await page.getByRole("link", { name: "All movies" }).click();
+  await page.getByRole("region", { name: "Now showing" }).waitFor();
+  assert.equal(await page.getByRole("searchbox").inputValue(), "");
 });
 
 describe("home page", () => {
@@ -202,9 +203,9 @@ describe("home page", () => {
 
   test("coming soon lists unreleased movies with their dates", async () => {
     const page = await open("/");
-    await page.getByRole("tab", { name: "Coming soon" }).click();
+    await page.getByRole("link", { name: "See all: Coming soon" }).click();
+    await page.getByText("4 movies found").waitFor();
     const card = page.locator(".movie-card", { hasText: "Monsoon Mail" });
-    await card.waitFor();
     assert.match(await card.innerText(), /Coming soon[\s\S]*Malayalam/);
     const badge = await card.getByText("Coming soon", { exact: true }).boundingBox();
     const corner = await card.boundingBox();
@@ -214,10 +215,55 @@ describe("home page", () => {
     await page.getByText(/^Coming on .*not on sale yet/).waitFor();
   });
 
+  test("rows scroll with their arrows, and group movies by language and genre", async () => {
+    const page = await open("/");
+    const row = page.getByRole("region", { name: "Now showing" });
+    const last = row.locator(".movie-card").last();
+    assert.equal(await row.getByRole("button", { name: /earlier$/ }).isDisabled(), true);
+    const more = row.getByRole("button", { name: /more$/ });
+    while (await more.isEnabled()) {
+      await more.click();
+      await page.waitForTimeout(700);
+    }
+    const { x, width } = await last.boundingBox();
+    assert.ok(x + width <= 1280, "the last movie is fully in view");
+
+    const hindi = page.getByRole("region", { name: "In Hindi" });
+    for (const card of await hindi.locator(".movie-card").all()) assert.match(await card.innerText(), /Hindi/);
+    await hindi.getByRole("link", { name: /^See all/ }).click();
+    await page.waitForURL("**/?language=Hindi");
+  });
+
+  test("day buttons show what is on that day, and open the movie on it", async () => {
+    const page = await open("/");
+    const tomorrow = page.getByRole("button", { name: "Tomorrow" });
+    await tomorrow.click();
+    await page.getByText(/movies found$/).waitFor();
+    assert.equal(await tomorrow.getAttribute("aria-pressed"), "true");
+    await page.locator(".movie-card").first().click();
+    await page.locator(".day[aria-pressed=true]", { hasText: "Tomorrow" }).waitFor();
+    await page.goBack();
+    await tomorrow.click();
+    await page.getByRole("region", { name: "Now showing" }).waitFor();
+    await page.getByRole("button", { name: "This weekend" }).click();
+    await page.waitForURL("**/?day=weekend");
+  });
+
+  test("theaters follow the city, and the footer changes it", async () => {
+    const page = await open("/");
+    await page.getByRole("region", { name: "Theaters in all cities" }).getByRole("heading", { name: "Galaxy Saket" }).waitFor();
+    await page.getByRole("contentinfo").getByRole("button", { name: "Mumbai" }).click();
+    const mumbai = page.getByRole("region", { name: "Theaters in Mumbai" });
+    await mumbai.waitFor();
+    assert.deepEqual((await mumbai.getByRole("heading", { level: 3 }).allInnerTexts()).sort(), ["Galaxy Bandra", "Galaxy Powai"]);
+    await mumbai.getByRole("link").first().click();
+    await page.waitForURL("**/movies/*");
+  });
+
   test("searching from another page goes home, and hides the banner", async () => {
     const page = await open("/login");
     await page.getByRole("searchbox").fill("bengali");
-    await page.getByText("1 movie found").waitFor();
+    await page.getByText("2 movies found").waitFor();
     assert.equal(await page.getByRole("searchbox").inputValue(), "bengali");
     assert.equal(await page.getByLabel("Featured movies").count(), 0);
     await page.getByRole("searchbox").fill("");
@@ -242,8 +288,8 @@ describe("home page", () => {
     await calm.getByRole("button", { name: "Play slides" }).waitFor();
   });
 
-  test("the theme follows the device until chosen, and the choice is kept", async () => {
-    const page = await open("/", { colorScheme: "dark" });
+  test("everyone starts in dark mode, and choosing light is remembered", async () => {
+    const page = await open("/", { colorScheme: "light" });
     const isDark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
     assert.equal(await isDark(), true);
     await page.getByRole("button", { name: "Use light mode" }).click();
@@ -297,7 +343,7 @@ describe("agency", () => {
     await addShow();
     const show = page.locator(".list-item", { hasText: theater });
     await show.waitFor();
-    assert.match(await show.innerText(), /6:30 pm[\s\S]*₹250/i);
+    assert.match(await show.innerText(), /6:30\spm[\s\S]*₹250/i);
     await addShow();
     await dialog.getByRole("alert").getByText("This screen is showing").waitFor();
     await dialog.getByRole("button", { name: "Close" }).click();
@@ -371,7 +417,7 @@ test("pages that need a login ask for it, and unknown addresses are explained", 
 
 describe("accessibility and phone layout", () => {
   const check = (name, path, options = {}, prepare) => {
-    for (const colorScheme of ["light", "dark"]) scan(`${name}, ${colorScheme}`, path, { colorScheme, ...options }, prepare);
+    for (const theme of ["light", "dark"]) scan(`${name}, ${theme}`, path, { theme, ...options }, prepare);
   };
   const scan = (name, path, options, prepare = async () => {}) =>
     test(name, async () => {
@@ -396,9 +442,9 @@ describe("accessibility and phone layout", () => {
   check("movies on a computer", "/", { phone: false });
   check("choosing a city", "/", {}, async (page) => {
     await page.getByRole("button", { name: /^City:/ }).click();
-    await page.getByRole("button", { name: "Mumbai" }).waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Mumbai" }).waitFor();
   });
-  check("coming soon", "/?tab=soon", {}, (page) => page.locator(".movie-card").first().waitFor());
+  check("filtered movies", "/?genre=Drama", {}, (page) => page.locator(".movie-card").first().waitFor());
   check("movie", "/", {}, async (page) => {
     await page.locator(".movie-card").first().click();
     await page.locator(".time").first().waitFor();

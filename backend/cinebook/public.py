@@ -108,6 +108,40 @@ def movie_details(movie_id):
     return jsonify(movie)
 
 
+@blueprint.get("/theaters")
+def theaters():
+    """Theaters with upcoming shows, and their movies, the soonest first."""
+    city_id = request.args.get("city_id", type=int)
+    condition, values = "scr.start_time > %s", [clock.now()]
+    if city_id:
+        condition += " AND t.city_id = %s"
+        values.append(city_id)
+    with transaction() as cursor:
+        cursor.execute(
+            f"""SELECT t.theater_id, t.name, t.address, c.name AS city_name,
+                       m.movie_id, m.title, m.genre, m.poster_url, MIN(scr.start_time) AS next_show
+                FROM screenings scr
+                JOIN screens s ON scr.screen_id = s.screen_id
+                JOIN theaters t ON s.theater_id = t.theater_id
+                JOIN cities c ON t.city_id = c.city_id
+                JOIN movies m ON scr.movie_id = m.movie_id
+                WHERE {condition}
+                GROUP BY t.theater_id, t.name, t.address, c.name, m.movie_id, m.title, m.genre, m.poster_url
+                ORDER BY c.name, t.name, t.theater_id, next_show, m.title""",
+            values,
+        )
+        found = {}
+        for row in cursor.fetchall():
+            theater = found.setdefault(
+                row["theater_id"],
+                {name: row[name] for name in ("theater_id", "name", "address", "city_name")} | {"movies": []},
+            )
+            theater["movies"].append(
+                {name: row[name] for name in ("movie_id", "title", "genre", "poster_url", "next_show")}
+            )
+    return jsonify(list(found.values()))
+
+
 @blueprint.get("/screenings/<int:screening_id>")
 def show_details(screening_id):
     with transaction() as cursor:

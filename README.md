@@ -156,6 +156,7 @@ npm run test:browser       # needs the site running, with demo data
 All addresses start with `/api`. Some of the core ones:
 
 - `GET /movies` (optional `?city_id=`)
+- `GET /movies/coming-soon`, `GET /theaters` (optional `?city_id=`)
 - `GET /movies/<movie_id>` (optional `?city_id=`)
 - `GET /cities`
 - `GET /screenings/<screening_id>`

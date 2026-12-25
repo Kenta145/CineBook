@@ -1,20 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { Calendar, Film, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { useSearchParams } from "react-router";
-import { queries } from "../api";
+import { ArrowLeft, Film } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
+import { type Movie, type MovieSummary, queries } from "../api";
 import { useCity, useCityName } from "../city";
 import { Button } from "../components/button";
 import { Featured, FeaturedLoading } from "../components/featured";
-import { MovieGrid, MovieGridLoading } from "../components/movie-card";
+import { FilterBar } from "../components/filter-bar";
+import { MovieGrid } from "../components/movie-card";
+import { MovieRow, MovieRowLoading } from "../components/movie-row";
 import { SearchBox } from "../components/search-box";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/tabs";
-import { allDays, allGenres, filterMovies } from "../filters";
-import { dayParts, plural } from "../format";
+import { TheaterSection } from "../components/theater-section";
+import { allDays, allGenres, datesFor, filterMovies, themes } from "../filters";
+import { plural } from "../format";
 import { Loaded, PageTitle } from "../ui";
-
-const SELECT =
-  "h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none md:h-9 md:flex-none";
 
 export function MoviesPage() {
   const { cityId } = useCity();
@@ -22,12 +20,7 @@ export function MoviesPage() {
   const nowShowing = useQuery(queries.movies(cityId));
   const comingSoon = useQuery(queries.comingSoon(cityId));
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "soon" ? "soon" : "now";
-  const filters = { search: params.get("q") ?? "", genre: params.get("genre") ?? "", day: params.get("day") ?? "" };
-  // Days belong to shows, which upcoming movies do not have yet.
-  const soonFilters = { ...filters, day: "" };
-  const filtering = Boolean(filters.search || filters.genre || (tab === "now" && filters.day));
-
+  const read = (name: string) => params.get(name) ?? "";
   const set = (name: string, value: string) =>
     setParams(
       (current) => {
@@ -37,99 +30,105 @@ export function MoviesPage() {
       },
       { replace: true },
     );
-  const clear = () => setParams(tab === "soon" ? { tab } : {}, { replace: true });
 
-  const all = nowShowing.data ?? [];
-  // Keep a chosen filter in its list even when this city has nothing for it.
-  const days = [...new Set([...allDays(all), filters.day])].filter(Boolean).sort();
-  const genres = [...new Set([...allGenres([...all, ...(comingSoon.data ?? [])]), filters.genre])].filter(Boolean).sort();
+  const now = nowShowing.data ?? [];
+  const soon = comingSoon.data ?? [];
+  const filters = {
+    search: read("q"),
+    genre: read("genre"),
+    language: read("language"),
+    days: datesFor(read("day")),
+  };
+  const view = read("view"); // "now" or "soon" after pressing See all
+  const browsing = !view && !filters.search && !filters.genre && !filters.language && !filters.days;
+  // Keep a chosen genre visible even when this city has nothing for it.
+  const genres = [...new Set([...allGenres([...now, ...soon]), filters.genre])].filter(Boolean).sort();
 
   return (
     <>
       <PageTitle title="Movies" className="sr-only">
         Movies in {cityName}
       </PageTitle>
-      {/* The banner steps aside while searching, so results are visible at once. */}
-      {!filtering && tab === "now" && (
-        nowShowing.isPending ? <FeaturedLoading /> : all.length > 0 && <Featured key={cityId} movies={all.slice(0, 5)} />
-      )}
-      <Tabs
-        value={tab}
-        onValueChange={(value) => set("tab", value === "soon" ? value : "")}
-        className="container mx-auto px-4 py-8 md:py-12"
-      >
-        <SearchBox className="mb-4 md:hidden" />
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <TabsList className="w-full md:w-auto">
-            <TabsTrigger value="now" className="flex-1 justify-center">
-              <Film className="size-4" aria-hidden="true" /> Now showing
-            </TabsTrigger>
-            <TabsTrigger value="soon" className="flex-1 justify-center">
-              <Calendar className="size-4" aria-hidden="true" /> Coming soon
-            </TabsTrigger>
-          </TabsList>
-          <div className="flex w-full gap-2 md:w-auto">
-            {tab === "now" && (
-              <select aria-label="Day" className={SELECT} value={filters.day} onChange={(event) => set("day", event.target.value)}>
-                <option value="">Any day</option>
-                {days.map((day) => (
-                  <option key={day} value={day}>
-                    {dayParts(day).name}, {dayParts(day).date}
-                  </option>
-                ))}
-              </select>
-            )}
-            <select aria-label="Genre" className={SELECT} value={filters.genre} onChange={(event) => set("genre", event.target.value)}>
-              <option value="">Any genre</option>
-              {genres.map((genre) => (
-                <option key={genre}>{genre}</option>
-              ))}
-            </select>
-          </div>
+      {/* The banner steps aside while filtering, so results are visible at once. */}
+      {browsing &&
+        (nowShowing.isPending ? <FeaturedLoading /> : now.length > 0 && <Featured key={cityId} movies={now.slice(0, 5)} />)}
+      <div className="container mx-auto space-y-10 px-4 py-6 md:space-y-14 md:py-8">
+        <div className="space-y-4">
+          <SearchBox className="md:hidden" />
+          <FilterBar day={read("day")} genre={filters.genre} days={allDays(now)} genres={genres} set={set} />
         </div>
-        {[
-          { name: "now", query: nowShowing, filters, icon: Film, none: `No movies are showing in ${cityName} yet.` },
-          { name: "soon", query: comingSoon, filters: soonFilters, icon: Calendar, none: `No upcoming movies in ${cityName} yet.` },
-        ].map(({ name, query, filters, icon, none }) => (
-          <TabsContent key={name} value={name} tabIndex={-1}>
-            {query.isPending ? (
-              <MovieGridLoading />
-            ) : (
-              <Loaded<Parameters<typeof MovieGrid>[0]["movies"]> query={query}>
-                {(movies) => {
-                  const found = filterMovies(movies, filters);
-                  return (
-                    <>
-                      <p role="status" className={filtering && found.length > 0 ? "mb-4 text-sm text-muted-foreground" : "sr-only"}>
-                        {filtering && `${plural(found.length, "movie")} found`}
-                      </p>
-                      {found.length > 0 ? (
-                        <MovieGrid movies={found} day={filters.day} />
-                      ) : filtering ? (
-                        <Nothing icon={icon} action={<Button variant="outline" onClick={clear}>Clear filters</Button>}>
-                          No movie matches all of that. Try fewer filters.
-                        </Nothing>
-                      ) : (
-                        <Nothing icon={icon}>{none}</Nothing>
-                      )}
-                    </>
-                  );
-                }}
-              </Loaded>
-            )}
-          </TabsContent>
-        ))}
-      </Tabs>
+        {nowShowing.isPending ? (
+          <MovieRowLoading />
+        ) : (
+          <Loaded query={nowShowing}>
+            {() =>
+              browsing ? (
+                <Rows now={now} soon={soon} cityName={cityName} />
+              ) : (
+                <Results
+                  now={view === "soon" ? [] : filterMovies(now, filters)}
+                  // Days belong to shows, which upcoming movies do not have yet.
+                  soon={view === "now" || filters.days ? [] : filterMovies(soon, filters)}
+                  days={filters.days}
+                />
+              )
+            }
+          </Loaded>
+        )}
+        {browsing && <TheaterSection />}
+      </div>
     </>
   );
 }
 
-function Nothing({ icon: Icon, children, action }: { icon: LucideIcon; children: ReactNode; action?: ReactNode }) {
+function Rows({ now, soon, cityName }: { now: MovieSummary[]; soon: Movie[]; cityName: string }) {
   return (
-    <div className="flex flex-col items-center gap-4 py-16 text-center text-muted-foreground">
-      <Icon className="size-12" aria-hidden="true" />
-      <p>{children}</p>
-      {action && <div className="text-foreground">{action}</div>}
+    <>
+      {now.length > 0 ? (
+        <MovieRow title="Now showing" all="/?view=now" movies={now} />
+      ) : (
+        <p className="flex flex-col items-center gap-4 py-8 text-center text-muted-foreground">
+          <Film className="size-12" aria-hidden="true" />
+          No movies are showing in {cityName} yet.
+        </p>
+      )}
+      {soon.length > 0 && <MovieRow title="Coming soon" all="/?view=soon" movies={soon} />}
+      {themes(now).map(({ kind, name }) => (
+        <MovieRow
+          key={kind + name}
+          title={kind === "language" ? `In ${name}` : name}
+          all={`/?${kind}=${encodeURIComponent(name)}`}
+          movies={filterMovies(now, { search: "", genre: "", language: "", days: null, [kind]: name })}
+        />
+      ))}
+    </>
+  );
+}
+
+function Results({ now, soon, days }: { now: MovieSummary[]; soon: Movie[]; days: string[] | null }) {
+  const count = now.length + soon.length;
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button variant="outline" className="min-h-10" asChild>
+          <Link to="/"><ArrowLeft /> All movies</Link>
+        </Button>
+        <p role="status" className="text-muted-foreground">
+          {count > 0 ? `${plural(count, "movie")} found` : "No movie matches all of that. Try fewer filters."}
+        </p>
+      </div>
+      {now.length > 0 && (
+        <section>
+          <h2 className="mb-4 text-xl font-bold md:text-2xl">Now showing</h2>
+          <MovieGrid movies={now} days={days} />
+        </section>
+      )}
+      {soon.length > 0 && (
+        <section>
+          <h2 className="mb-4 text-xl font-bold md:text-2xl">Coming soon</h2>
+          <MovieGrid movies={soon} />
+        </section>
+      )}
     </div>
   );
 }

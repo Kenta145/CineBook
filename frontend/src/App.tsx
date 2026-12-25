@@ -26,6 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./components/dropdown-menu";
+import { Footer } from "./components/footer";
 import { SearchBox } from "./components/search-box";
 import { AccountPage } from "./pages/AccountPage";
 import { CheckoutPage } from "./pages/CheckoutPage";
@@ -133,6 +134,8 @@ function Layout() {
   const isAgency = Boolean(session?.agency);
   const person = session?.agency ?? session?.user;
   const signedOut = session && !person;
+  // Choosing seats and paying has its own bar at the bottom, and no distractions.
+  const inCheckout = /^\/(shows|pay)\//.test(pathname);
   const destinations = isAgency ? AGENCY : CUSTOMER;
 
   return (
@@ -192,11 +195,12 @@ function Layout() {
         </div>
       </header>
       {/* The home page draws its banner from edge to edge. */}
-      <main id="main" className={pathname === "/" ? "pb-(--tabs-height)" : "page"} tabIndex={-1}>
+      <main id="main" className={cn("min-h-[70vh]", pathname !== "/" && "page")} tabIndex={-1}>
         <Suspense fallback={<p className="loading" role="status">Loading</p>}>
           <Outlet />
         </Suspense>
       </main>
+      {isAgency || inCheckout ? <div className="h-(--tabs-height)" /> : <Footer />}
       <nav
         aria-label="Tabs"
         className="fixed inset-x-0 bottom-0 z-40 flex h-(--tabs-height) border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"

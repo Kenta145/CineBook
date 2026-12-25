@@ -131,3 +131,19 @@ def test_health_check(client):
 
 def test_tests_use_their_own_database(app):
     assert app.config["MYSQL_DB"] == TEST_DB
+
+
+def test_theaters_list_what_they_are_showing(client, venue, screening_id):
+    second = venue.add_movie("Second", genre="Comedy")
+    venue.schedule("2030-01-10T10:00", movie_id=second)
+    venue.schedule("2030-01-11T10:00", movie_id=second)
+    [theater] = client.get("/api/theaters").json
+    assert (theater["name"], theater["address"], theater["city_name"]) == ("Galaxy Bandra", "Hill Road", "Mumbai")
+    assert [(m["title"], m["genre"]) for m in theater["movies"]] == [("Monsoon", None), ("Second", "Comedy")]
+    assert len(client.get("/api/theaters?city_id=1").json) == 1
+    assert client.get("/api/theaters?city_id=2").json == []
+
+
+def test_theaters_without_upcoming_shows_are_left_out(client, venue, screening_id, db):
+    make_past(db, screening_id)
+    assert client.get("/api/theaters").json == []

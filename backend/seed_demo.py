@@ -20,6 +20,12 @@ MOVIES = [
     ("Neon Monsoon", "Action", "Hindi", 134, "One courier, one flooded city, one night to deliver."),
     ("Paper Tigers", "Comedy", "Tamil", 105, "Three clerks accidentally become the most feared gang in town."),
     ("Kolkata Nights", "Romance", "Bengali", 121, "Two strangers keep missing the same last tram."),
+    ("Delhi Drift", "Action", "Hindi", 126, "A night-shift cab driver picks up the wrong passenger."),
+    ("The Tiffin Heist", "Comedy", "Hindi", 109, "Four lunch carriers plan the politest robbery in Mumbai."),
+    ("Salt and Stars", "Drama", "Tamil", 133, "A fisherman's daughter builds a telescope from scrap."),
+    ("Madras Midnight", "Thriller", "Tamil", 124, "A radio host takes a call from a caller who died last year."),
+    ("Eleven Minutes Late", "Comedy", "English", 101, "One delayed flight, one very small airport."),
+    ("Rain on Rails", "Drama", "Bengali", 118, "Three generations share one last train journey north."),
 ]
 # Released this many days from now
 COMING_SOON = [
@@ -32,6 +38,7 @@ COMING_SOON = [
 THEATERS = [
     ("Galaxy Bandra", "Hill Road, Bandra West", "Mumbai", (80, 45)),
     ("Galaxy Saket", "Press Enclave Marg, Saket", "Delhi", (100,)),
+    ("Galaxy Powai", "Central Avenue, Powai", "Mumbai", (70,)),
     ("Galaxy Park Street", "Park Street", "Kolkata", (60,)),
 ]
 START_HOURS = (11, 15, 19)

@@ -46,10 +46,9 @@ const MOTIFS: Record<string, LucideIcon> = {
 
 export const tintOf = (movie: { movie_id: number }) => TINTS[movie.movie_id % TINTS.length]!;
 
-export function motifOf(movie: { genre?: string | null }): LucideIcon {
-  const genre = genresOf({ genre: movie.genre ?? null })[0]?.toLowerCase() ?? "";
-  return MOTIFS[genre] ?? Film;
-}
+export const genreIcon = (genre: string): LucideIcon => MOTIFS[genre.toLowerCase()] ?? Film;
+
+export const motifOf = (movie: { genre?: string | null }) => genreIcon(genresOf({ genre: movie.genre ?? null })[0] ?? "");
 
 /** The movie's poster, or a plain one with its title. Decorative: the title is always beside it. */
 export function Poster({ movie, className }: { movie: Subject; className?: string }) {

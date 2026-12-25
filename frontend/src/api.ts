@@ -73,6 +73,9 @@ export type Sales = {
   upcoming: (Omit<AgencyShow, "end_time" | "price"> & { capacity: number; sold: number })[];
 };
 
+export type TheaterListing = Theater & {
+  movies: (Pick<Movie, "movie_id" | "title" | "genre" | "poster_url"> & { next_show: string })[];
+};
 export type Theater = { theater_id: number; name: string; address: string; city_name: string };
 export type Screen = { screen_id: number; screen_number: number; capacity: number };
 export type AgencyShow = {
@@ -126,6 +129,7 @@ export const queries = {
   cities: () => query<City[]>("/cities", "cities"),
   movies: (cityId: string) => query<MovieSummary[]>(`/movies${inCity(cityId)}`, "movies", "now", cityId),
   comingSoon: (cityId: string) => query<Movie[]>(`/movies/coming-soon${inCity(cityId)}`, "movies", "soon", cityId),
+  theatersIn: (cityId: string) => query<TheaterListing[]>(`/theaters${inCity(cityId)}`, "movies", "theaters", cityId),
   movie: (id: string, cityId: string) =>
     query<MovieDetails>(`/movies/${encodeURIComponent(id)}${inCity(cityId)}`, "movie", id, cityId),
   show: (id: string) => query<ShowDetails>(`/screenings/${encodeURIComponent(id)}`, "show", id),

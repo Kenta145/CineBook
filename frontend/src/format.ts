@@ -6,7 +6,7 @@ const format = (iso: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-IN", options).format(date(iso));
 
 export const time = (iso: string) =>
-  format(iso, { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\u202f/g, " ");
+  format(iso, { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, "\u00a0"); // never wraps before "pm"
 
 export const longDate = (iso: string) => format(iso, { weekday: "long", day: "numeric", month: "long" });
 
@@ -24,6 +24,12 @@ export function nowInIndia(now = new Date()): string {
   })
     .format(now)
     .replace(" ", "T");
+}
+
+export function addDays(day: string, count: number): string {
+  const moved = new Date(`${day}T12:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + count);
+  return moved.toISOString().slice(0, 10);
 }
 
 export function dayParts(iso: string, now = new Date()): { name: string; date: string } {

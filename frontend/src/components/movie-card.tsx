@@ -4,15 +4,16 @@ import type { Movie, MovieSummary } from "../api";
 import { dayMonth, rupees } from "../format";
 import { Poster } from "../Poster";
 import { Badge } from "./badge";
-import { Skeleton } from "./skeleton";
 
 const GRID = "grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4 xl:grid-cols-5";
 
-export function MovieCard({ movie, day = "" }: { movie: Movie | MovieSummary; day?: string }) {
+/** `days` are the dates being browsed, so the card opens on one that has a show. */
+export function MovieCard({ movie, days }: { movie: Movie | MovieSummary; days?: string[] | null }) {
   const onSale = "from_price" in movie;
+  const day = onSale && days?.find((date) => movie.show_dates.includes(date));
   return (
     <Link
-      to={`/movies/${movie.movie_id}${day && `?day=${day}`}`}
+      to={`/movies/${movie.movie_id}${day ? `?day=${day}` : ""}`}
       className="movie-card group flex h-full flex-col overflow-hidden rounded-lg border border-card-border bg-card text-card-foreground transition-transform duration-300 focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none motion-safe:hover:-translate-y-1"
     >
       <div className="relative overflow-hidden">
@@ -37,7 +38,7 @@ export function MovieCard({ movie, day = "" }: { movie: Movie | MovieSummary; da
         )}
       </div>
       <div className="flex flex-1 flex-col p-3 md:p-4">
-        <h2 className="mb-1 line-clamp-2 text-base leading-snug font-semibold">{movie.title}</h2>
+        <h3 className="mb-1 line-clamp-2 text-base leading-snug font-semibold">{movie.title}</h3>
         <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           {movie.genre && <span>{movie.genre}</span>}
           {movie.duration_minutes && (
@@ -58,24 +59,12 @@ export function MovieCard({ movie, day = "" }: { movie: Movie | MovieSummary; da
   );
 }
 
-export const MovieGrid = ({ movies, day }: { movies: (Movie | MovieSummary)[]; day?: string }) => (
+export const MovieGrid = ({ movies, days }: { movies: (Movie | MovieSummary)[]; days?: string[] | null }) => (
   <ul className={GRID}>
     {movies.map((movie) => (
       <li key={movie.movie_id}>
-        <MovieCard movie={movie} day={day} />
+        <MovieCard movie={movie} days={days} />
       </li>
     ))}
   </ul>
-);
-
-export const MovieGridLoading = () => (
-  <div role="status" aria-label="Loading movies" className={GRID}>
-    {Array.from({ length: 10 }, (_, index) => (
-      <div key={index} className="space-y-3">
-        <Skeleton className="aspect-[2/3]" />
-        <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-3 w-1/2" />
-      </div>
-    ))}
-  </div>
 );

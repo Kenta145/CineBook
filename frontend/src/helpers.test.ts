@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { MovieSummary } from "./api";
-import { allDays, allGenres, filterMovies } from "./filters";
+import { allDays, allGenres, datesFor, filterMovies, themes } from "./filters";
 import { countdown, dateAndTime, dayParts, nowInIndia, rupees, time } from "./format";
 import { niceTop } from "./niceScale";
 import { safeNext } from "./safeNext";
@@ -13,7 +13,7 @@ const movies = [
   movie("Paper Tigers", "Comedy", ["2030-01-01", "2030-01-02"]),
   movie("Untitled", null, ["2030-01-03"]),
 ];
-const none = { search: "", genre: "", day: "" };
+const none = { search: "", genre: "", language: "", days: null };
 const titles = (filters: object) => filterMovies(movies, { ...none, ...filters }).map((m) => m.title);
 
 describe("filters", () => {
@@ -23,8 +23,21 @@ describe("filters", () => {
     expect(titles({ search: "nothing" })).toEqual([]);
   });
   test("genre and day narrow the list together", () => {
-    expect(titles({ day: "2030-01-02" })).toEqual(["Neon Monsoon", "Paper Tigers"]);
-    expect(titles({ day: "2030-01-02", genre: "Drama" })).toEqual(["Neon Monsoon"]);
+    expect(titles({ days: ["2030-01-02"] })).toEqual(["Neon Monsoon", "Paper Tigers"]);
+    expect(titles({ days: ["2030-01-02"], genre: "Drama" })).toEqual(["Neon Monsoon"]);
+    expect(titles({ days: ["2030-01-03", "2030-01-04"] })).toEqual(["Untitled"]);
+  });
+  test("day choices follow the calendar", () => {
+    expect(datesFor("tomorrow", "2026-12-31")).toEqual(["2027-01-01"]);
+    expect(datesFor("weekend", "2026-12-25")).toEqual(["2026-12-26", "2026-12-27"]); // a Friday
+    expect(datesFor("weekend", "2026-12-26")).toEqual(["2026-12-26", "2026-12-27"]);
+    expect(datesFor("weekend", "2026-12-27")).toEqual(["2026-12-27"]);
+    expect(datesFor("2027-02-01")).toEqual(["2027-02-01"]);
+    expect(datesFor("")).toBeNull();
+  });
+  test("only well-filled languages and genres get a row", () => {
+    const list = ["Hindi", "Hindi", "Hindi", "Tamil"].map((language) => ({ ...movie("x", "Drama", []), language }));
+    expect(themes(list)).toEqual([{ kind: "language", name: "Hindi" }]); // Drama would repeat everything
   });
   test("choices come from the movies", () => {
     expect(allGenres(movies)).toEqual(["Action", "Comedy", "Drama"]);
@@ -33,8 +46,8 @@ describe("filters", () => {
 });
 
 describe("format", () => {
-  test("theater time is shown as sent", () => expect(time("2030-01-10T19:05:00")).toMatch(/^7:05 pm$/i));
-  test("date and time", () => expect(dateAndTime("2026-12-26T19:00:00")).toMatch(/^Sat 26 Dec 2026, 7:00 pm$/i));
+  test("theater time is shown as sent", () => expect(time("2030-01-10T19:05:00")).toMatch(/^7:05\spm$/i));
+  test("date and time", () => expect(dateAndTime("2026-12-26T19:00:00")).toMatch(/^Sat 26 Dec 2026, 7:00\spm$/i));
   test("today follows the theaters, not the visitor", () => {
     const lateEveningUtc = new Date("2030-01-10T20:00:00Z"); // already the 11th in India
     expect(nowInIndia(lateEveningUtc)).toBe("2030-01-11T01:30:00");

@@ -2,7 +2,7 @@ import { Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./components/button";
 
-/** Follows the device until the visitor chooses. public/theme.js applies it on load. */
+/** Dark until the visitor chooses light. public/theme.js applies the choice on load. */
 export function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   const toggle = () => {
