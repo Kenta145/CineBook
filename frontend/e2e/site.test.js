@@ -252,7 +252,10 @@ describe("home page", () => {
   test("theaters follow the city, and the footer changes it", async () => {
     const page = await open("/");
     await page.getByRole("region", { name: "Theaters in all cities" }).getByRole("heading", { name: "Galaxy Saket" }).waitFor();
-    await page.getByRole("contentinfo").getByRole("button", { name: "Mumbai" }).click();
+    const footer = page.getByRole("contentinfo");
+    assert.equal(await footer.getByRole("link", { name: "GitHub" }).getAttribute("href"), "https://github.com/Kenta145");
+    assert.equal(await footer.getByRole("link", { name: "LinkedIn" }).getAttribute("href"), "https://www.linkedin.com/in/kenta145/");
+    await footer.getByRole("button", { name: "Mumbai" }).click();
     const mumbai = page.getByRole("region", { name: "Theaters in Mumbai" });
     await mumbai.waitFor();
     assert.deepEqual((await mumbai.getByRole("heading", { level: 3 }).allInnerTexts()).sort(), ["Galaxy Bandra", "Galaxy Powai"]);

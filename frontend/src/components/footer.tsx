@@ -1,9 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Film, Mail } from "lucide-react";
+import { ExternalLink, Film } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { queries } from "../api";
 import { useCity } from "../city";
+
+const CONTACTS = [
+  ["GitHub", "https://github.com/Kenta145"],
+  ["LinkedIn", "https://www.linkedin.com/in/kenta145/"],
+] as const;
 
 const LINK =
   "rounded-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none";
@@ -51,9 +56,15 @@ export function Footer() {
           </ul>
         </Column>
         <Column title="Contact">
-          <a className={`${LINK} inline-flex items-center gap-2 break-all`} href="mailto:raykoustav145@gmail.com">
-            <Mail className="size-4 shrink-0" aria-hidden="true" /> raykoustav145@gmail.com
-          </a>
+          <ul className="space-y-2">
+            {CONTACTS.map(([name, address]) => (
+              <li key={name}>
+                <a className={`${LINK} inline-flex items-center gap-1.5`} href={address}>
+                  {name} <ExternalLink className="size-3.5" aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
         </Column>
       </div>
       <p className="container mx-auto border-t px-4 py-4 text-muted-foreground">
