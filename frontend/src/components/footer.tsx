@@ -30,7 +30,7 @@ export function Footer() {
     window.scrollTo(0, 0);
   };
   return (
-    <footer className="border-t bg-card pb-(--tabs-height) text-sm">
+    <footer className="print:hidden border-t bg-card pb-(--tabs-height) text-sm">
       <div className="container mx-auto grid gap-8 px-4 py-10 md:grid-cols-[1.5fr_1fr_1.5fr_1fr]">
         <div>
           <p className="flex items-center gap-2 text-lg font-bold">

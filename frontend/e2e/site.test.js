@@ -18,7 +18,7 @@ before(async () => {
   for (const kind of ["user", "agency"]) {
     const page = await open("/login" + (kind === "agency" ? "?as=agency" : ""));
     await page.getByLabel(/^Email or/).fill(EMAILS[kind]);
-    await page.getByLabel("Password").fill("demo-password");
+    await page.getByLabel("Password", { exact: true }).fill("demo-password");
     await page.getByRole("button", { name: "Log in" }).click();
     await page.getByRole("button", { name: "Account" }).waitFor();
     sessions[kind] = await page.context().storageState();
@@ -57,7 +57,7 @@ async function openSeats(page, matches) {
   const show = await findShow(page, matches);
   await page.evaluate((id) => fetch(`/api/holds/${id}`, { method: "DELETE" }), show.screening_id);
   await page.goto(`${SITE}/shows/${show.screening_id}`);
-  await page.locator(".seat-map .seat:enabled").first().waitFor();
+  await page.locator("[data-testid=seat]:enabled").first().waitFor();
   return show;
 }
 
@@ -65,12 +65,12 @@ describe("booking", () => {
   test("on a phone: browse, log in midway, book, open the ticket, cancel", async () => {
     const page = await open("/", { phone: true, timezoneId: "America/New_York" });
     await page.locator(".movie-card", { hasText: "Kolkata Nights" }).first().click();
-    const showtime = page.locator(".time").last();
+    const showtime = page.locator("[data-testid=showtime]").last();
     const shownTime = await showtime.locator("strong").innerText();
     assert.match(shownTime, /^(11:00\sam|3:00\spm|7:00\spm)$/i, "theater time, whatever the visitor time zone");
     await showtime.tap();
 
-    const seats = page.locator(".seat-map .seat:enabled");
+    const seats = page.locator("[data-testid=seat]:enabled");
     await seats.first().waitFor();
     const picked = [];
     for (const index of [23, 24]) {
@@ -79,14 +79,14 @@ describe("booking", () => {
     }
     await page.getByRole("button", { name: "Log in to book" }).tap();
     await page.getByLabel(/^Email or/).fill(EMAILS.user);
-    await page.getByLabel("Password").fill("demo-password");
+    await page.getByLabel("Password", { exact: true }).fill("demo-password");
     await page.getByRole("button", { name: "Log in" }).tap();
 
     // Back on the seat map with the same seats.
     for (const seat of picked) await page.locator(`[aria-label="${seatLabel(seat)}"][aria-pressed=true]`).waitFor();
     const showId = page.url().match(/shows\/(\d+)/)[1];
-    await page.getByRole("button", { name: "Hold seats" }).tap();
-    await page.getByRole("heading", { name: "Check your booking" }).waitFor();
+    await page.getByRole("button", { name: "Proceed to payment" }).tap();
+    await page.getByRole("heading", { name: "Checkout" }).waitFor();
     assert.match(await page.getByRole("timer").innerText(), /^(5:00|4:5\d)$/);
 
     // The hold survives a refresh, and others see the seats as taken.
@@ -103,17 +103,17 @@ describe("booking", () => {
     await page.getByRole("button", { name: /^Pay ₹/ }).tap();
     await page.getByRole("button", { name: "Approve payment" }).tap();
     await page.getByRole("heading", { name: "You’re booked" }).waitFor();
-    const ticket = await page.locator(".ticket").innerText();
-    assert.ok(ticket.includes(picked.join(", ")) && ticket.toLowerCase().includes(shownTime.toLowerCase()), ticket);
-    await page.waitForFunction(() => document.querySelector(".ticket img").naturalWidth > 0);
+    const ticket = await page.locator("[data-testid=ticket]").innerText();
+    assert.ok(picked.every((seat) => ticket.includes(seat)) && ticket.toLowerCase().includes(shownTime.toLowerCase()), ticket);
+    await page.waitForFunction(() => document.querySelector("[data-testid=ticket] img").naturalWidth > 0);
     const reference = ticket.match(/CB-\w{10}/)[0];
 
     await page.getByRole("link", { name: "All my tickets" }).tap();
-    const item = page.locator(".list-item", { hasText: reference });
+    const item = page.locator("[data-testid=booking]", { hasText: reference });
     await item.getByRole("button", { name: /^Cancel/ }).tap();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel booking" }).tap();
     await item.waitFor({ state: "detached" });
-    await page.getByText(/^Refunds \(/).tap();
+    await page.getByRole("tab", { name: /^Cancelled/ }).tap();
     await page.getByText("You cancelled this booking").first().waitFor();
 
     await page.getByRole("button", { name: "Account" }).tap();
@@ -126,10 +126,10 @@ describe("booking", () => {
   test("every seat on the map can be clicked, and there are as many as the screen has", async () => {
     const page = await open("/", { as: "user" });
     await openSeats(page, (s) => s.capacity === 45);
-    const seats = page.locator(".seat-map .seat");
+    const seats = page.locator("[data-testid=seat]");
     await seats.first().waitFor();
     assert.equal(await seats.count(), 45);
-    for (const seat of await page.locator(".seat-map .seat:enabled").all()) {
+    for (const seat of await page.locator("[data-testid=seat]:enabled").all()) {
       await seat.click();
       assert.equal(await seat.getAttribute("aria-pressed"), "true");
       await seat.click();
@@ -139,30 +139,30 @@ describe("booking", () => {
   test("the keyboard is enough to choose seats", async () => {
     const page = await open("/", { as: "user" });
     await openSeats(page);
-    const seat = page.locator(".seat-map .seat:enabled").first();
+    const seat = page.locator("[data-testid=seat]:enabled").first();
     await seat.focus();
     await page.keyboard.press("Space");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    await page.locator(".action-bar", { hasText: "for 2 seats" }).waitFor();
+    await page.locator("[data-testid=summary]", { hasText: "2 seats:" }).waitFor();
   });
 
   test("more than ten seats are refused with a reason", async () => {
     const page = await open("/", { as: "user" });
     await openSeats(page);
-    const seats = page.locator(".seat-map .seat:enabled");
+    const seats = page.locator("[data-testid=seat]:enabled");
     await seats.first().waitFor();
     for (let index = 0; index < 11; index++) await seats.nth(index).click();
     await page.getByRole("alert").getByText("up to 10 seats").waitFor();
-    assert.equal(await page.locator(".seat[aria-pressed=true]").count(), 10);
+    assert.equal(await page.locator("[data-testid=seat][aria-pressed=true]").count(), 10);
   });
 
   test("checkout explains when the seats are no longer held", async () => {
     const page = await open("/", { as: "user" });
     await page.clock.install();
     await openSeats(page);
-    await page.locator(".seat-map .seat:enabled").last().click();
-    await page.getByRole("button", { name: "Hold seats" }).click();
+    await page.locator("[data-testid=seat]:enabled").last().click();
+    await page.getByRole("button", { name: "Proceed to payment" }).click();
     await page.getByRole("timer").waitFor();
     await page.clock.runFor(301_000);
     await page.getByRole("heading", { name: "Your seats are no longer held" }).waitFor();
@@ -241,7 +241,7 @@ describe("home page", () => {
     await page.getByText(/movies found$/).waitFor();
     assert.equal(await tomorrow.getAttribute("aria-pressed"), "true");
     await page.locator(".movie-card").first().click();
-    await page.locator(".day[aria-pressed=true]", { hasText: "Tomorrow" }).waitFor();
+    await page.locator("[data-testid=day][aria-pressed=true]", { hasText: "Tomorrow" }).waitFor();
     await page.goBack();
     await tomorrow.click();
     await page.getByRole("region", { name: "Now showing" }).waitFor();
@@ -317,7 +317,7 @@ describe("agency", () => {
     await dialog.getByLabel("Address").fill("Somewhere");
     await dialog.getByLabel("City").selectOption({ label: "Pune" });
     await dialog.getByRole("button", { name: "Add theater" }).click();
-    const panel = page.locator(".panel", { hasText: theater });
+    const panel = page.locator("[data-testid=theater]", { hasText: theater });
     await panel.getByText("No screens yet").waitFor();
     await panel.getByLabel("Seats").fill("35");
     await panel.getByRole("button", { name: "Add screen" }).click();
@@ -344,9 +344,10 @@ describe("agency", () => {
       await dialog.getByRole("button", { name: "Add show" }).click();
     };
     await addShow();
-    const show = page.locator(".list-item", { hasText: theater });
+    const show = page.locator("[data-testid=show]", { hasText: theater });
     await show.waitFor();
     assert.match(await show.innerText(), /6:30\spm[\s\S]*₹250/i);
+    await dialog.waitFor({ state: "detached" });
     await addShow();
     await dialog.getByRole("alert").getByText("This screen is showing").waitFor();
     await dialog.getByRole("button", { name: "Close" }).click();
@@ -363,7 +364,7 @@ describe("agency", () => {
   });
 
   test("a sale appears in the report, and deleting the show tells the customer", async () => {
-    const page = await open("/manage/sales", { as: "agency" });
+    const page = await open("/manage", { as: "agency" });
     const customer = await open("/", { as: "user" });
     const send = (target, method, path, body) =>
       target.evaluate(
@@ -389,15 +390,27 @@ describe("agency", () => {
     await page.reload();
     const row = page.getByRole("row", { name: new RegExp(title) });
     assert.match(await row.innerText(), /2\s+₹550/);
-    await page.locator(".chart-day").last().hover();
+    await page.locator("[data-testid=chart-day]").last().hover();
     await page.locator("figcaption", { hasText: /tickets?$/ }).waitFor();
 
     await send(page, "DELETE", `/agency/screenings/${screening_id}`);
     await send(page, "DELETE", `/agency/movies/${movie_id}`);
     await customer.goto(`${SITE}/tickets`);
-    const notice = customer.locator(".note", { hasText: "Cancelled by the theater" });
+    const notice = customer.locator("[data-testid=cancelled-shows]");
     await notice.getByText(title).waitFor();
     assert.match(await notice.innerText(), /₹550 refunded/);
+  });
+
+  test("the agency side has its own look, and the customer side does not", async () => {
+    const page = await open("/manage", { as: "agency" });
+    const look = () => page.evaluate(() => document.documentElement.classList.contains("agency"));
+    assert.equal(await look(), true);
+    await page.getByRole("heading", { name: "Latest bookings" }).waitFor();
+    await page.getByRole("link", { name: "Add a show" }).click();
+    await page.getByRole("dialog").getByRole("heading", { name: "Add a show" }).waitFor();
+    await page.goto(SITE);
+    await page.getByRole("link", { name: "Manage" }).waitFor();
+    assert.equal(await look(), false);
   });
 
   test("ticket check explains why a ticket is refused", async () => {
@@ -405,7 +418,7 @@ describe("agency", () => {
     await page.keyboard.type("CB-<b>x</b>"); // the field is ready without a click
     await page.keyboard.press("Enter");
     await page.getByText("Do not let in").waitFor();
-    assert.match(await page.locator(".verdict").innerText(), /CB-<b>x<\/b>: No such ticket/);
+    assert.match(await page.locator("[data-testid=verdict]").innerText(), /CB-<b>x<\/b>: No such ticket/);
   });
 });
 
@@ -419,6 +432,37 @@ test("pages that need a login ask for it, and unknown addresses are explained", 
 });
 
 describe("accessibility and phone layout", () => {
+  test("very long names wrap instead of stretching the page", async () => {
+    const long = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft";
+    const context = await browser.newContext({ ...PHONE, storageState: sessions.user });
+    const page = await context.newPage();
+    // Give every movie and theater the long name, wherever it appears.
+    await page.route("**/api/**", async (route) => {
+      const response = await route.fetch();
+      if (!/json/.test(response.headers()["content-type"])) return route.fulfill({ response });
+      const body = (await response.text()).replace(/"(title|movie_title|theater_name|theater_address)":\s*"(?:[^"\\]|\\.)*"/g, `"$1": "${long}"`);
+      return route.fulfill({ response, body });
+    });
+    const checkWidth = async (where) => {
+      await page.locator("h1, h2, h3", { hasText: long }).first().waitFor();
+      const [wide, screen] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+      assert.ok(wide <= screen, `${where} is ${wide}px wide on a ${screen}px screen`);
+    };
+    await page.goto(SITE);
+    await checkWidth("home");
+    await openSeats(page);
+    await checkWidth("seats");
+    await page.locator("[data-testid=seat]:enabled").first().click();
+    await page.getByRole("button", { name: "Proceed to payment" }).click();
+    await page.getByRole("timer").waitFor();
+    await checkWidth("checkout");
+    await page.goto(`${SITE}/movies/1`);
+    await checkWidth("movie");
+    await page.goto(`${SITE}/tickets`);
+    await page.locator("[data-testid=booking]").first().waitFor();
+    await checkWidth("tickets");
+  });
+
   const check = (name, path, options = {}, prepare) => {
     for (const theme of ["light", "dark"]) scan(`${name}, ${theme}`, path, { theme, ...options }, prepare);
   };
@@ -426,7 +470,7 @@ describe("accessibility and phone layout", () => {
     test(name, async () => {
       const page = await open(path, { phone: true, bypassCSP: true, reducedMotion: "reduce", ...options });
       await prepare(page);
-      await page.getByText("Loading", { exact: true }).first().waitFor({ state: "detached" });
+      await page.getByRole("status", { name: "Loading" }).first().waitFor({ state: "detached" });
       const { pageWidth, viewport } = await page.evaluate(() => ({
         pageWidth: document.documentElement.scrollWidth,
         viewport: document.documentElement.clientWidth,
@@ -439,7 +483,7 @@ describe("accessibility and phone layout", () => {
 
   const seatMap = async (page) => {
     await openSeats(page);
-    await page.locator(".seat-map .seat:enabled").first().click();
+    await page.locator("[data-testid=seat]:enabled").first().click();
   };
   check("movies", "/");
   check("movies on a computer", "/", { phone: false });
@@ -450,22 +494,37 @@ describe("accessibility and phone layout", () => {
   check("filtered movies", "/?genre=Drama", {}, (page) => page.locator(".movie-card").first().waitFor());
   check("movie", "/", {}, async (page) => {
     await page.locator(".movie-card").first().click();
-    await page.locator(".time").first().waitFor();
+    await page.locator("[data-testid=showtime]").first().waitFor();
   });
   check("seats", "/", { as: "user" }, seatMap);
   check("log in", "/login");
+  check("log in as an agency", "/login?as=agency");
   check("create account", "/register?as=agency");
   check("tickets", "/tickets", { as: "user" });
   check("agency shows", "/manage/shows", { as: "agency" });
   check("agency theaters", "/manage/theaters", { as: "agency" });
   check("agency movies", "/manage/movies", { as: "agency" });
   check("add show dialog", "/manage/shows", { as: "agency" }, (page) => page.getByRole("button", { name: "Add show" }).click());
+  check("checkout", "/", { as: "user" }, async (page) => {
+    await seatMap(page);
+    await page.getByRole("button", { name: "Proceed to payment" }).click();
+    await page.getByRole("timer").waitFor();
+  });
+  check("ticket", "/tickets", { as: "user" }, async (page) => {
+    await openSeats(page);
+    await page.locator("[data-testid=seat]:enabled").last().click();
+    await page.getByRole("button", { name: "Proceed to payment" }).click();
+    await page.getByRole("button", { name: /^Pay ₹/ }).click();
+    await page.getByRole("button", { name: "Approve payment" }).click();
+    await page.getByRole("heading", { name: "You’re booked" }).waitFor();
+  });
+  check("dashboard on a computer", "/manage", { as: "agency", phone: false });
   check("payment", "/", { as: "user" }, async (page) => {
     await seatMap(page);
-    await page.getByRole("button", { name: "Hold seats" }).click();
+    await page.getByRole("button", { name: "Proceed to payment" }).click();
     await page.getByRole("button", { name: /^Pay ₹/ }).click();
     await page.getByRole("button", { name: "Approve payment" }).waitFor();
   });
-  check("agency sales", "/manage/sales", { as: "agency" });
+  check("agency dashboard", "/manage", { as: "agency" });
   check("check in", "/manage/check-in", { as: "agency" });
 });

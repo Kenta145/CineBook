@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Building2,
   CalendarDays,
   ChartColumn,
   Clapperboard,
@@ -12,9 +13,9 @@ import {
   Ticket,
   User,
 } from "lucide-react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { post, queries } from "./api";
+import { post, queries, type Session } from "./api";
 import { CityButton } from "./city";
 import { cn } from "./cn";
 import { Button } from "./components/button";
@@ -46,7 +47,7 @@ const ManageShowsPage = lazy(() => import("./pages/manage/ManageShowsPage").then
 const ManageTheatersPage = lazy(() =>
   import("./pages/manage/ManageTheatersPage").then((m) => ({ default: m.ManageTheatersPage })),
 );
-const SalesPage = lazy(() => import("./pages/manage/SalesPage").then((m) => ({ default: m.SalesPage })));
+const DashboardPage = lazy(() => import("./pages/manage/DashboardPage").then((m) => ({ default: m.DashboardPage })));
 
 export function App() {
   return (
@@ -64,11 +65,10 @@ export function App() {
           <Route path="tickets/:reference" element={<TicketPage />} />
         </Route>
         <Route path="manage" element={<Require kind="agency" />}>
-          <Route index element={<Navigate to="shows" replace />} />
+          <Route index element={<DashboardPage />} />
           <Route path="shows" element={<ManageShowsPage />} />
           <Route path="theaters" element={<ManageTheatersPage />} />
           <Route path="movies" element={<ManageMoviesPage />} />
-          <Route path="sales" element={<SalesPage />} />
           <Route path="check-in" element={<CheckInPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
@@ -98,11 +98,12 @@ function Require({ kind }: { kind: "user" | "agency" }) {
 
 function NotFound() {
   return (
-    <div className="stack">
+    <div className="container mx-auto flex flex-col items-center gap-5 px-4 py-20 text-center">
+      <Film className="size-14 text-muted-foreground" aria-hidden="true" />
       <PageTitle title="Page not found">There is nothing at this address</PageTitle>
-      <Link className="button" to="/">
-        See movies
-      </Link>
+      <Button className="min-h-11" asChild>
+        <Link to="/">See movies</Link>
+      </Button>
     </div>
   );
 }
@@ -114,10 +115,10 @@ const BOTTOM_LINK =
 
 type Destination = { to: string; icon: LucideIcon; label: string; end?: boolean };
 const AGENCY: Destination[] = [
+  { to: "/manage", icon: ChartColumn, label: "Dashboard", end: true },
   { to: "/manage/shows", icon: CalendarDays, label: "Shows" },
-  { to: "/manage/theaters", icon: Store, label: "Theaters" },
   { to: "/manage/movies", icon: Film, label: "Movies" },
-  { to: "/manage/sales", icon: ChartColumn, label: "Sales" },
+  { to: "/manage/theaters", icon: Store, label: "Theaters" },
   { to: "/manage/check-in", icon: ScanLine, label: "Check in" },
 ];
 const CUSTOMER: Destination[] = [
@@ -126,17 +127,21 @@ const CUSTOMER: Destination[] = [
 ];
 
 function Layout() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { data: session } = useQuery(queries.session());
+  const managing = pathname === "/manage" || pathname.startsWith("/manage/");
+  const agencyLook = managing || new URLSearchParams(search).get("as") === "agency";
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
-  const isAgency = Boolean(session?.agency);
-  const person = session?.agency ?? session?.user;
-  const signedOut = session && !person;
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("agency", agencyLook);
+  }, [agencyLook]);
+
+  const signedOut = session && !session.user && !session.agency;
   // Choosing seats and paying has its own bar at the bottom, and no distractions.
   const inCheckout = /^\/(shows|pay)\//.test(pathname);
-  const destinations = isAgency ? AGENCY : CUSTOMER;
+  const destinations = session?.agency ? AGENCY : CUSTOMER;
 
   return (
     <>
@@ -146,64 +151,16 @@ function Layout() {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur">
-        <div className="container mx-auto flex h-16 items-center gap-2 px-4 md:gap-4">
-          <Link
-            to={isAgency ? "/manage/shows" : "/"}
-            className="flex items-center gap-2 rounded-md text-xl font-bold focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none"
-          >
-            <Film className="size-8 text-link" aria-hidden="true" />
-            CineBook
-          </Link>
-          {isAgency ? (
-            <nav aria-label="Main" className="hidden flex-1 md:flex">
-              {AGENCY.map(({ to, label }) => (
-                <NavLink key={to} to={to} className={TOP_LINK}>
-                  {label}
-                </NavLink>
-              ))}
-            </nav>
-          ) : (
-            <>
-              <CityButton className="ml-auto px-2 md:ml-0 md:px-4" />
-              <SearchBox className="mx-auto hidden max-w-xl md:block" />
-              <nav aria-label="Main" className="contents">
-                <NavLink to="/" end className={cn(TOP_LINK, "md:hidden lg:flex")}>
-                  <Clapperboard className="size-4" aria-hidden="true" /> Movies
-                </NavLink>
-                <NavLink to="/tickets" className={TOP_LINK}>
-                  <Ticket className="size-4" aria-hidden="true" />
-                  <span className="whitespace-nowrap">My tickets</span>
-                </NavLink>
-              </nav>
-            </>
-          )}
-          <div className={cn("flex items-center gap-1 md:gap-2", isAgency && "ml-auto")}>
-            <ThemeToggle />
-            {person && <AccountMenu name={person.name} />}
-            {signedOut && (
-              <>
-                <Button variant="ghost" className="hidden md:inline-flex" asChild>
-                  <Link to="/login">Log in</Link>
-                </Button>
-                <Button className="hidden md:inline-flex" asChild>
-                  <Link to="/register">Sign up</Link>
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-      {/* The home page draws its banner from edge to edge. */}
-      <main id="main" className={cn("min-h-[70vh]", pathname !== "/" && "page")} tabIndex={-1}>
-        <Suspense fallback={<p className="loading" role="status">Loading</p>}>
+      {managing && session?.agency ? <Sidebar name={session.agency.name} /> : <Header session={session} />}
+      <main id="main" className={cn("min-h-[70vh] outline-none", managing && "px-4 py-6 md:p-8 lg:ml-64")} tabIndex={-1}>
+        <Suspense fallback={<p role="status">Loading</p>}>
           <Outlet />
         </Suspense>
       </main>
-      {isAgency || inCheckout ? <div className="h-(--tabs-height)" /> : <Footer />}
+      {managing || inCheckout ? <div className="h-(--tabs-height)" /> : <Footer />}
       <nav
         aria-label="Tabs"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-(--tabs-height) border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-(--tabs-height) border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
       >
         {[...destinations, ...(signedOut ? [{ to: "/login", icon: LogIn, label: "Log in" }] : [])].map(
           ({ to, icon: Icon, label, end }: Destination) => (
@@ -215,6 +172,83 @@ function Layout() {
         )}
       </nav>
     </>
+  );
+}
+
+function Header({ session }: { session: Session | undefined }) {
+  const person = session?.agency ?? session?.user;
+  return (
+    <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur print:hidden">
+      <div className="container mx-auto flex h-16 items-center gap-2 px-4 md:gap-4">
+        <Link to="/" className="flex items-center gap-2 rounded-md text-xl font-bold">
+          <Film className="size-8 text-link" aria-hidden="true" />
+          CineBook
+        </Link>
+        <CityButton className="ml-auto px-2 md:ml-0 md:px-4" />
+        <SearchBox className="mx-auto hidden max-w-xl md:block" />
+        <nav aria-label="Main" className="contents">
+          <NavLink to="/" end className={cn(TOP_LINK, "md:hidden lg:flex")}>
+            <Clapperboard className="size-4" aria-hidden="true" /> Movies
+          </NavLink>
+          {session?.agency ? (
+            <NavLink to="/manage" className={TOP_LINK}>
+              <Building2 className="size-4" aria-hidden="true" /> Manage
+            </NavLink>
+          ) : (
+            <NavLink to="/tickets" className={TOP_LINK}>
+              <Ticket className="size-4" aria-hidden="true" />
+              <span className="whitespace-nowrap">My tickets</span>
+            </NavLink>
+          )}
+        </nav>
+        <div className="flex items-center gap-1 md:gap-2">
+          <ThemeToggle />
+          {person && <AccountMenu name={person.name} />}
+          {session && !person && (
+            <>
+              <Button variant="ghost" className="hidden md:inline-flex" asChild>
+                <Link to="/login">Log in</Link>
+              </Button>
+              <Button className="hidden md:inline-flex" asChild>
+                <Link to="/register">Sign up</Link>
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** The agency side's menu: a sidebar on computers, a slim bar with tabs below on smaller screens. */
+function Sidebar({ name }: { name: string }) {
+  return (
+    <header className="sticky top-0 z-50 flex items-center gap-3 border-b bg-card px-4 py-3 lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:flex-col lg:items-stretch lg:gap-0 lg:border-r lg:border-b-0 lg:p-0">
+      <Link to="/manage" className="flex min-w-0 flex-1 items-center gap-3 rounded-md lg:flex-none lg:border-b lg:p-6">
+        <Building2 className="size-8 shrink-0 text-link" aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block text-lg leading-tight font-bold">CineBook</span>
+          <span className="block truncate text-xs text-muted-foreground">{name}</span>
+        </span>
+      </Link>
+      <nav aria-label="Main" className="hidden gap-1 md:flex lg:flex-1 lg:flex-col lg:p-4">
+        {AGENCY.map(({ to, icon: Icon, label, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className="hover-elevate flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-primary/15 aria-[current=page]:text-link lg:min-h-11"
+          >
+            <Icon className="size-5" aria-hidden="true" />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="flex items-center justify-between gap-1 lg:border-t lg:p-4">
+        <ThemeToggle />
+        <AccountMenu name={name} />
+      </div>
+    </header>
   );
 }
 
@@ -243,6 +277,9 @@ function AccountMenu({ name }: { name: string }) {
       <DropdownMenuContent>
         <DropdownMenuLabel className="px-2 py-1.5 text-sm font-medium break-words">{name}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => navigate("/")}>
+          <Clapperboard aria-hidden="true" /> See movies
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={logOut}>
           <LogOut aria-hidden="true" /> Log out
         </DropdownMenuItem>

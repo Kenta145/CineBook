@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { Calendar, Clock, MapPin, Printer } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router";
 import { queries } from "../api";
-import { dateAndTime, rupees } from "../format";
+import { Button } from "../components/button";
+import { Card } from "../components/card";
+import { Fact, SeatChips } from "../components/facts";
+import { longDate, rupees, time } from "../format";
 import { Loaded, PageTitle } from "../ui";
 
 export function TicketPage() {
@@ -9,40 +13,57 @@ export function TicketPage() {
   const isNew = Boolean(useLocation().state?.isNew);
   const booking = useQuery(queries.booking(reference));
   return (
-    <Loaded query={booking}>
-      {(ticket) => (
-        <div className="narrow stack">
-          <PageTitle title="Ticket">{isNew ? "You’re booked" : "Your ticket"}</PageTitle>
-          <article className={isNew ? "ticket ticket-new" : "ticket"}>
-            <div className="ticket-main">
-              <h2>{ticket.movie_title}</h2>
-              <p>{dateAndTime(ticket.start_time)}</p>
-              <p>
-                {ticket.theater_name}, screen {ticket.screen_number}
-                <br />
-                {ticket.theater_address}
-              </p>
-              <p className="ticket-seats">
-                {ticket.seats.length === 1 ? "Seat" : "Seats"} <strong>{ticket.seats.join(", ")}</strong>
-              </p>
-              <p>{rupees(ticket.total)}</p>
+    <div className="container mx-auto max-w-3xl space-y-6 px-4 py-6 md:py-10">
+      <Loaded query={booking}>
+        {(ticket) => (
+          <>
+            <PageTitle title="Ticket">{isNew ? "You’re booked" : "Your ticket"}</PageTitle>
+            <Card data-testid="ticket" className="flex flex-col overflow-hidden md:flex-row print:border-black print:bg-white print:text-black">
+              <div className="flex flex-col items-center justify-center gap-3 bg-linear-to-br from-blue-600 to-blue-900 p-6 text-center text-white print:bg-none print:text-black">
+                <img
+                  src={`/api/bookings/${ticket.reference}/qr.svg`}
+                  alt={`QR code for ticket ${ticket.reference}`}
+                  width="200"
+                  height="200"
+                  className="rounded-md bg-white"
+                />
+                <strong className="font-mono tracking-wider">{ticket.reference}</strong>
+                <span className="text-sm">{ticket.checked_in_at ? "This ticket has been used" : "Show this at the entrance"}</span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-5 p-6">
+                <h2 className="text-2xl font-bold text-balance">{ticket.movie_title}</h2>
+                <div className="space-y-2 text-muted-foreground print:text-black">
+                  <Fact icon={Calendar}>{longDate(ticket.start_time)}</Fact>
+                  <Fact icon={Clock}>{time(ticket.start_time)}</Fact>
+                  <Fact icon={MapPin}>
+                    {ticket.theater_name}, screen {ticket.screen_number}
+                    <br />
+                    {ticket.theater_address}
+                  </Fact>
+                </div>
+                <div className="flex flex-wrap items-end justify-between gap-4 border-t pt-5">
+                  <div className="space-y-1.5">
+                    <h3 className="text-sm text-muted-foreground print:text-black">{ticket.seats.length === 1 ? "Seat" : "Seats"}</h3>
+                    <SeatChips seats={ticket.seats} />
+                  </div>
+                  <p className="text-right">
+                    <span className="block text-sm text-muted-foreground print:text-black">Total paid</span>
+                    <strong className="text-xl">{rupees(ticket.total)}</strong>
+                  </p>
+                </div>
+              </div>
+            </Card>
+            <div className="flex flex-wrap gap-3 print:hidden">
+              <Button className="min-h-11" asChild>
+                <Link to="/tickets">All my tickets</Link>
+              </Button>
+              <Button variant="outline" className="min-h-11" onClick={() => window.print()}>
+                <Printer /> Print or save
+              </Button>
             </div>
-            <div className="ticket-stub">
-              <img
-                src={`/api/bookings/${ticket.reference}/qr.svg`}
-                alt={`QR code for ticket ${ticket.reference}`}
-                width="180"
-                height="180"
-              />
-              <strong>{ticket.reference}</strong>
-              <span>{ticket.checked_in_at ? "This ticket has been used" : "Show this at the entrance"}</span>
-            </div>
-          </article>
-          <Link className="button button-quiet" to="/tickets">
-            All my tickets
-          </Link>
-        </div>
-      )}
-    </Loaded>
+          </>
+        )}
+      </Loaded>
+    </div>
   );
 }

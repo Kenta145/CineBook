@@ -17,7 +17,7 @@ export function TheaterSection() {
   return (
     <section aria-labelledby="theaters-title">
       <h2 id="theaters-title" className="mb-4 text-xl font-bold md:text-2xl">Theaters in {cityName}</h2>
-      <ul className="grid gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
         {theaters.slice(0, MOST).map((theater) => (
           <li key={theater.theater_id}>
             <Theater theater={theater} />

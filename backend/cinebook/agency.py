@@ -219,8 +219,10 @@ def delete_screen(theater_id, screen_id):
 def list_screenings():
     with transaction() as cursor:
         cursor.execute(
-            """SELECT scr.screening_id, m.title AS movie_title, s.screen_number, t.theater_id,
-                      t.name AS theater_name, scr.start_time, scr.end_time, scr.price
+            """SELECT scr.screening_id, m.title AS movie_title, s.screen_number, s.capacity, t.theater_id,
+                      t.name AS theater_name, scr.start_time, scr.end_time, scr.price,
+                      m.movie_id, m.genre, m.poster_url,
+                      (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id) AS sold
                FROM screenings scr
                JOIN movies m ON scr.movie_id = m.movie_id
                JOIN screens s ON scr.screen_id = s.screen_id

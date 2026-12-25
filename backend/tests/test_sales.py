@@ -52,3 +52,26 @@ def test_agencies_only_see_their_own_sales(app, client, agency, user, screening_
 def test_unusual_periods_are_rejected(agency):
     for days in ("0", "9999", "abc"):
         assert agency.get(f"/api/agency/sales?days={days}").status_code == 400
+
+
+def test_dashboard_figures_cover_all_upcoming_shows(agency, venue, user):
+    first = venue.schedule(at(1)).json["screening_id"]
+    venue.schedule(at(2))
+    book(user, first, "A1", "A2")
+    report = sales(agency)
+    assert (report["upcoming_count"], report["occupancy"]) == (2, 5)  # 2 of 40 seats
+
+
+def test_dashboard_without_shows(agency):
+    report = sales(agency)
+    assert (report["upcoming_count"], report["occupancy"], report["recent"]) == (0, 0, [])
+
+
+def test_recent_bookings_come_newest_first_without_customer_details(agency, user, venue):
+    for day in range(1, 8):
+        book(user, venue.schedule(at(day)).json["screening_id"], "A1", "A2")
+    recent = sales(agency)["recent"]
+    assert len(recent) == 5
+    assert recent[0]["start_time"][:10] == at(7)[:10]
+    assert set(recent[0]) == {"movie_title", "theater_name", "start_time", "created_at", "tickets", "total"}
+    assert (recent[0]["tickets"], recent[0]["total"]) == (2, "500.00")

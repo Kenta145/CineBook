@@ -1,8 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Clock, CreditCard, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { type Payment, post, queries, type ShowDetails } from "../api";
-import { countdown, dateAndTime, rupees } from "../format";
+import { Button } from "../components/button";
+import { Card, CardContent, CardHeader } from "../components/card";
+import { SeatChips } from "../components/facts";
+import { ShowHeader } from "../components/show-header";
+import { countdown, plural, rupees } from "../format";
+import { Poster } from "../Poster";
 import { ErrorNote, Loaded, PageTitle } from "../ui";
 
 export function CheckoutPage() {
@@ -10,7 +16,7 @@ export function CheckoutPage() {
   const show = useQuery(queries.show(showId));
   const seats = useQuery({ ...queries.seats(showId), refetchOnMount: "always" });
   return (
-    <Loaded query={show}>
+    <Loaded page query={show}>
       {(details) => (
         <Loaded query={seats}>
           {(status) => (
@@ -34,6 +40,7 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
   const problem = useLocation().state?.problem as string | undefined;
   const secondsLeft = useSecondsUntil(holdEndsAt);
   const seatsPage = `/shows/${show.screening_id}`;
+  const total = rupees(seats.length * Number(show.price));
 
   const pay = useMutation({
     mutationFn: () => post<Payment>("/payments", { screening_id: show.screening_id }),
@@ -42,45 +49,83 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
 
   if (seats.length === 0 || (secondsLeft === 0 && !pay.isPending)) {
     return (
-      <div className="narrow stack">
-        <PageTitle title="Seats released">Your seats are no longer held</PageTitle>
-        <p>Seats are held for 5 minutes. They may still be free, so choose them again.</p>
-        <Link className="button" to={seatsPage}>
-          Choose seats
-        </Link>
+      <div className="container mx-auto max-w-md px-4 py-12">
+        <Card className="flex flex-col items-center gap-4 p-8 text-center">
+          <Clock className="size-12 text-muted-foreground" aria-hidden="true" />
+          <PageTitle title="Seats released">Your seats are no longer held</PageTitle>
+          <p className="text-muted-foreground">Seats are held for 5 minutes. They may still be free, so choose them again.</p>
+          <Button className="min-h-11" asChild>
+            <Link to={seatsPage}>Choose seats</Link>
+          </Button>
+        </Card>
       </div>
     );
   }
   return (
-    <div className="narrow stack">
-      <PageTitle title="Check your booking">Check your booking</PageTitle>
-      <p>
-        Your seats are held for <strong role="timer">{countdown(secondsLeft)}</strong>
-      </p>
-      <dl className="facts">
-        <dt>Movie</dt>
-        <dd>{show.movie_title}</dd>
-        <dt>When</dt>
-        <dd>{dateAndTime(show.start_time)}</dd>
-        <dt>Where</dt>
-        <dd>
-          {show.theater_name}, screen {show.screen_number}
-        </dd>
-        <dt>Seats</dt>
-        <dd>{seats.join(", ")}</dd>
-        <dt>Total</dt>
-        <dd>
-          <strong>{rupees(seats.length * Number(show.price))}</strong>
-        </dd>
-      </dl>
-      <ErrorNote error={pay.error ?? problem} />
-      <button className="button" disabled={pay.isPending} onClick={() => pay.mutate()}>
-        Pay {rupees(seats.length * Number(show.price))}
-      </button>
-      <Link className="button button-quiet" to={seatsPage}>
-        Change seats
-      </Link>
-    </div>
+    <>
+      <ShowHeader show={show} title="Checkout" back={seatsPage}>Checkout</ShowHeader>
+      <div className="container mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 py-6 md:grid-cols-2 md:py-8">
+        <Card>
+          <CardHeader>
+            <h2 className="flex items-center gap-2 text-xl font-semibold">
+              <Ticket className="size-5" aria-hidden="true" /> Booking summary
+            </h2>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="flex gap-4">
+              <div className="w-24 shrink-0 self-start overflow-hidden rounded-md">
+                <Poster movie={{ ...show, title: show.movie_title }} />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <h3 className="text-lg font-semibold">{show.movie_title}</h3>
+                <p className="text-sm text-muted-foreground">{show.theater_address}, {show.city_name}</p>
+              </div>
+            </div>
+            <div className="space-y-3 border-t pt-5">
+              <h3 className="font-medium">Selected seats</h3>
+              <SeatChips seats={seats} />
+              <p className="flex justify-between text-sm">
+                <span>{plural(seats.length, "seat")} at {rupees(show.price)}</span>
+                <span>{total}</span>
+              </p>
+            </div>
+            <p className="flex justify-between border-t pt-5 text-lg font-semibold">
+              <span>Total</span>
+              <span>{total}</span>
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="self-start">
+          <CardHeader>
+            <h2 className="flex items-center gap-2 text-xl font-semibold">
+              <CreditCard className="size-5" aria-hidden="true" /> Payment
+            </h2>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="flex items-center gap-3 rounded-md bg-muted p-3">
+              <Clock className="size-5 shrink-0 text-link" aria-hidden="true" />
+              <span>
+                Your seats are held for <strong role="timer" className="tabular-nums">{countdown(secondsLeft)}</strong>
+              </span>
+            </p>
+            <p className="flex items-start gap-3 rounded-md bg-green-600/10 p-3">
+              <Ticket className="mt-0.5 size-5 shrink-0 text-green-700 dark:text-green-400" aria-hidden="true" />
+              <span>
+                <strong className="font-medium">Your ticket is ready at once</strong>
+                <span className="block text-sm text-muted-foreground">You get a QR code to show at the entrance.</span>
+              </span>
+            </p>
+            <ErrorNote error={pay.error ?? problem} />
+            <Button size="lg" className="min-h-12 w-full text-base" disabled={pay.isPending} onClick={() => pay.mutate()}>
+              <CreditCard /> Pay {total}
+            </Button>
+            <Button variant="outline" className="min-h-11 w-full" asChild>
+              <Link to={seatsPage}>Change seats</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    </>
   );
 }
 

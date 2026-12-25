@@ -137,3 +137,15 @@ def test_ticket_has_a_qr_code_of_its_own(user, screening_id):
     assert image.status_code == 200
     assert image.mimetype == "image/svg+xml"
     assert image.data != user.get(f"/api/bookings/{second}/qr.svg").data
+
+
+def test_showtimes_tell_how_many_seats_are_left(user, venue, screening_id, db):
+    def left():
+        return user.get(f"/api/movies/{venue.movie_id}").json["screenings"][0]["seats_left"]
+
+    assert left() == 20
+    book(user, screening_id, "A1", "A2")
+    hold(user, screening_id, "A3")
+    assert left() == 17
+    db.execute("UPDATE seat_holds SET expires_at = '2020-01-01'")
+    assert left() == 18

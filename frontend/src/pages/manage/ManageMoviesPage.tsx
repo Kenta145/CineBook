@@ -1,8 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Film, Plus } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { post, queries, remove } from "../../api";
+import { AgencyHeader, Nothing } from "../../components/agency-page";
+import { Button } from "../../components/button";
+import { Card } from "../../components/card";
+import { dayMonth, nowInIndia } from "../../format";
 import { Poster } from "../../Poster";
-import { ConfirmButton, Dialog, ErrorNote, Field, formValues, Loaded, PageTitle, useAnnounce } from "../../ui";
+import { ConfirmButton, Dialog, ErrorNote, Field, formValues, Loaded, selectStyle, useAnnounce } from "../../ui";
 
 export function ManageMoviesPage() {
   const client = useQueryClient();
@@ -10,44 +15,50 @@ export function ManageMoviesPage() {
   const [adding, setAdding] = useState(false);
   return (
     <>
-      <div className="row">
-        <PageTitle title="Your movies">Your movies</PageTitle>
-        <button className="button" onClick={() => setAdding(true)}>
-          Add movie
-        </button>
-      </div>
+      <AgencyHeader
+        title="Your movies"
+        about="The movies you can schedule"
+        action={<Button className="min-h-11" onClick={() => setAdding(true)}><Plus /> Add movie</Button>}
+      />
       <Loaded query={movies}>
         {(all) =>
           all.length > 0 ? (
-            <ul className="list">
+            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
               {all.map((movie) => (
-                <li key={movie.movie_id} className="list-item">
-                  <div className="thumb">
-                    <Poster movie={movie} />
-                  </div>
-                  <div className="list-text">
-                    <h2>{movie.title}</h2>
-                    <p className="muted">
-                      {[movie.genre, movie.duration_minutes && `${movie.duration_minutes} minutes`].filter(Boolean).join(", ")}
-                    </p>
-                  </div>
-                  <ConfirmButton
-                    label="Remove"
-                    about={movie.title}
-                    question="Remove this movie?"
-                    explanation={`${movie.title} leaves your list. Shows you already scheduled stay on sale.`}
-                    action="Remove movie"
-                    done="Movie removed"
-                    run={async () => {
-                      await remove(`/agency/movies/${movie.movie_id}`);
-                      await client.invalidateQueries({ queryKey: queries.agencyMovies().queryKey });
-                    }}
-                  />
+                <li key={movie.movie_id}>
+                  <Card data-testid="movie" className="flex h-full gap-4 p-3 md:p-4">
+                    <div className="w-20 shrink-0 self-start overflow-hidden rounded-md">
+                      <Poster movie={movie} />
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <h2 className="font-semibold">{movie.title}</h2>
+                      <p className="text-sm text-muted-foreground">
+                        {[movie.genre, movie.language, movie.duration_minutes && `${movie.duration_minutes} min`].filter(Boolean).join(", ")}
+                      </p>
+                      {movie.release_date && movie.release_date > nowInIndia() && (
+                        <p className="text-sm font-medium text-link">Coming on {dayMonth(movie.release_date)}</p>
+                      )}
+                      <div className="mt-auto self-end">
+                        <ConfirmButton
+                          label="Remove"
+                          name={`Remove ${movie.title}`}
+                          question="Remove this movie?"
+                          explanation={`${movie.title} leaves your list. Shows you already scheduled stay on sale.`}
+                          action="Remove movie"
+                          done="Movie removed"
+                          run={async () => {
+                            await remove(`/agency/movies/${movie.movie_id}`);
+                            await client.invalidateQueries({ queryKey: queries.agencyMovies().queryKey });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </Card>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="empty">Add the movies you want to show.</p>
+            <Nothing icon={Film} title="No movies yet">Add the movies you want to show.</Nothing>
           )
         }
       </Loaded>
@@ -74,11 +85,11 @@ function AddMovie({ onClose }: { onClose: () => void }) {
   };
   return (
     <Dialog title="Add a movie" onClose={onClose}>
-      <form className="stack" onSubmit={onSubmit}>
+      <form className="space-y-4" onSubmit={onSubmit}>
         <Field label="Title" name="title" maxLength={255} hint="If another agency already added it, you share its details." required />
-        <div className="field">
-          <label htmlFor={descriptionId}>Description (optional)</label>
-          <textarea id={descriptionId} name="description" rows={3} maxLength={5000} />
+        <div className="space-y-1.5">
+          <label htmlFor={descriptionId} className="block text-sm font-medium">Description (optional)</label>
+          <textarea id={descriptionId} name="description" rows={3} maxLength={5000} className={`${selectStyle} h-auto! py-2`} />
         </div>
         <Field label="Genre (optional)" name="genre" maxLength={100} hint="Separate several with commas" />
         <Field label="Language (optional)" name="language" maxLength={50} />
@@ -87,9 +98,7 @@ function AddMovie({ onClose }: { onClose: () => void }) {
         <Field label="Poster address (optional)" name="poster_url" type="url" placeholder="https://" maxLength={255} hint="Without one, a poster is made from the title." />
         <Field label="Banner address (optional)" name="banner_url" type="url" placeholder="https://" maxLength={255} hint="A wide picture for the top of the home page." />
         <ErrorNote error={add.error} />
-        <button className="button" disabled={add.isPending}>
-          Add movie
-        </button>
+        <Button size="lg" className="min-h-11 w-full" disabled={add.isPending}>Add movie</Button>
       </form>
     </Dialog>
   );

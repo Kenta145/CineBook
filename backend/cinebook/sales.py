@@ -62,6 +62,28 @@ def report():
             (session["agency_id"], clock.now()),
         )
         upcoming = cursor.fetchall()
+        cursor.execute(
+            """SELECT COUNT(*) AS shows, SUM(s.capacity) AS seats,
+                      SUM((SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id)) AS sold
+               FROM screenings scr
+               JOIN screens s ON scr.screen_id = s.screen_id
+               JOIN theaters t ON s.theater_id = t.theater_id
+               WHERE t.agency_id = %s AND scr.start_time > %s""",
+            (session["agency_id"], clock.now()),
+        )
+        ahead = cursor.fetchone()
+        cursor.execute(
+            """SELECT m.title AS movie_title, t.name AS theater_name, scr.start_time, o.created_at, o.total,
+                      (SELECT COUNT(*) FROM bookings b WHERE b.order_id = o.order_id) AS tickets
+               FROM orders o
+               JOIN screenings scr ON o.screening_id = scr.screening_id
+               JOIN movies m ON scr.movie_id = m.movie_id
+               JOIN screens s ON scr.screen_id = s.screen_id
+               JOIN theaters t ON s.theater_id = t.theater_id
+               WHERE t.agency_id = %s ORDER BY o.created_at DESC, o.order_id DESC LIMIT 5""",
+            (session["agency_id"],),
+        )
+        recent = cursor.fetchall()
 
     calendar = [first + timedelta(days=n) for n in range(int(days))]
     return jsonify(
@@ -78,4 +100,7 @@ def report():
         ],
         movies=movies,
         upcoming=upcoming,
+        upcoming_count=ahead["shows"],
+        occupancy=round(100 * ahead["sold"] / ahead["seats"]) if ahead["seats"] else 0,
+        recent=recent,
     )

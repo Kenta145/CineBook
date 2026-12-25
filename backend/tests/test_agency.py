@@ -116,3 +116,9 @@ def test_agencies_cannot_touch_each_others_things(app, venue, screening_id):
     body = {"movie_id": venue.movie_id, "screen_id": venue.screen_id, "start_time": at(3), "price": "4",
             "end_time": at(3, 20)}
     assert rival.post("/api/agency/screenings", json=body).status_code == 404
+
+
+def test_show_list_has_what_the_table_needs(agency, venue, screening_id, user):
+    book(user, screening_id, "A1", "A2")
+    [show] = agency.get("/api/agency/screenings").json
+    assert (show["sold"], show["capacity"], show["movie_id"], show["genre"]) == (2, 20, venue.movie_id, None)

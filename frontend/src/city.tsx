@@ -81,19 +81,3 @@ function CityGrid({ onChosen }: { onChosen: () => void }) {
     </div>
   );
 }
-
-/** A small inline choice, used inside headings. */
-export function CitySelect() {
-  const { cityId, setCityId } = useCity();
-  const cities = useQuery(queries.cities());
-  return (
-    <select className="city-select" aria-label="City" value={cityId} onChange={(event) => setCityId(event.target.value)}>
-      <option value="">all cities</option>
-      {cities.data?.map((city) => (
-        <option key={city.city_id} value={city.city_id}>
-          {city.name}
-        </option>
-      ))}
-    </select>
-  );
-}

@@ -1,39 +1,48 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Calendar, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { useSearchParams } from "react-router";
 import { type AgencyShow, post, queries, remove } from "../../api";
 import { longDate, nowInIndia, rupees, time } from "../../format";
-import { ConfirmButton, Dialog, ErrorNote, Field, formValues, Loaded, PageTitle, Select, useAnnounce } from "../../ui";
+import { AgencyHeader, Nothing } from "../../components/agency-page";
+import { Button } from "../../components/button";
+import { Card } from "../../components/card";
+import { Poster } from "../../Poster";
+import { ConfirmButton, Dialog, ErrorNote, Field, formValues, Loaded, Select, useAnnounce } from "../../ui";
 
 export function ManageShowsPage() {
   const shows = useQuery(queries.agencyShows());
-  const [adding, setAdding] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const adding = params.has("add"); // so the dashboard can link straight to it
+  const setAdding = (open: boolean) => setParams(open ? { add: "" } : {}, { replace: true });
   return (
     <>
-      <div className="row">
-        <PageTitle title="Shows">Shows</PageTitle>
-        <button className="button" onClick={() => setAdding(true)}>
-          Add show
-        </button>
-      </div>
+      <AgencyHeader
+        title="Shows"
+        about="Schedule movies on your screens"
+        action={<Button className="min-h-11" onClick={() => setAdding(true)}><Plus /> Add show</Button>}
+      />
       <Loaded query={shows}>
         {(all) => {
           const now = nowInIndia();
           const upcoming = all.filter((show) => show.end_time > now);
           const past = all.filter((show) => show.end_time <= now).reverse();
           return (
-            <>
+            <div className="space-y-8">
               {upcoming.length > 0 ? (
                 <ShowsByDay shows={upcoming} />
               ) : (
-                <p className="empty">No upcoming shows. Add a theater with a screen, then a movie, then schedule a show.</p>
+                <Nothing icon={Calendar} title="No shows scheduled">
+                  Add a theater with a screen, then a movie, then your first show.
+                </Nothing>
               )}
               {past.length > 0 && (
                 <details>
-                  <summary>Past shows ({past.length})</summary>
-                  <ShowsByDay shows={past} />
+                  <summary className="cursor-pointer rounded-sm py-2 font-medium">Past shows ({past.length})</summary>
+                  <div className="mt-4"><ShowsByDay shows={past} /></div>
                 </details>
               )}
-            </>
+            </div>
           );
         }}
       </Loaded>
@@ -43,38 +52,58 @@ export function ManageShowsPage() {
 }
 
 function ShowsByDay({ shows }: { shows: AgencyShow[] }) {
-  const client = useQueryClient();
   const days = Map.groupBy(shows, (show) => show.start_time.slice(0, 10));
-  return [...days].map(([day, dayShows]) => (
-    <section key={day}>
-      <h2 className="day-heading">{longDate(day)}</h2>
-      <ul className="list list-compact">
-        {dayShows.map((show) => (
-          <li key={show.screening_id} className="list-item">
-            <strong className="list-time">{time(show.start_time)}</strong>
-            <div className="list-text">
-              <h3>{show.movie_title}</h3>
-              <p className="muted">
-                {show.theater_name}, screen {show.screen_number}, {rupees(show.price)}
-              </p>
-            </div>
-            <ConfirmButton
-              label="Delete"
-              about={`${show.movie_title}, ${longDate(day)} ${time(show.start_time)}`}
-              question="Delete this show?"
-              explanation={`${show.movie_title}, ${longDate(day)}, ${time(show.start_time)}. Customers with tickets are refunded, and see that you cancelled it under My tickets.`}
-              action="Delete show"
-              done="Show deleted"
-              run={async () => {
-                await remove(`/agency/screenings/${show.screening_id}`);
-                await client.invalidateQueries({ queryKey: queries.agencyShows().queryKey });
-              }}
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
-  ));
+  return (
+    <div className="space-y-8">
+      {[...days].map(([day, dayShows]) => (
+        <section key={day}>
+          <h2 className="mb-3 text-lg font-semibold">{longDate(day)}</h2>
+          <ul className="space-y-3">
+            {dayShows.map((show) => (
+              <ShowCard key={show.screening_id} show={show} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ShowCard({ show }: { show: AgencyShow }) {
+  const client = useQueryClient();
+  const when = `${longDate(show.start_time)}, ${time(show.start_time)}`;
+  return (
+    <li>
+      <Card data-testid="show" className="flex items-center gap-4 p-3 md:p-4">
+        <div className="hidden w-12 shrink-0 overflow-hidden rounded-sm sm:block">
+          <Poster movie={{ ...show, title: "" }} />
+        </div>
+        <div className="grid min-w-0 flex-1 gap-x-6 gap-y-1 md:grid-cols-[6rem_1fr_auto] md:items-center">
+          <strong className="text-lg tabular-nums">{time(show.start_time)}</strong>
+          <div className="min-w-0">
+            <h3 className="font-semibold">{show.movie_title}</h3>
+            <p className="text-sm text-muted-foreground">{show.theater_name}, screen {show.screen_number}</p>
+          </div>
+          <p className="text-sm md:text-right">
+            <span className="font-medium">{rupees(show.price)}</span>
+            <span className="text-muted-foreground md:block"> {show.sold} of {show.capacity} sold</span>
+          </p>
+        </div>
+        <ConfirmButton
+          label={<Trash2 aria-hidden="true" />}
+          name={`Delete ${show.movie_title}, ${when}`}
+          question="Delete this show?"
+          explanation={`${show.movie_title}, ${when}. Customers with tickets are refunded, and see that you cancelled it under My tickets.`}
+          action="Delete show"
+          done="Show deleted"
+          run={async () => {
+            await remove(`/agency/screenings/${show.screening_id}`);
+            await client.invalidateQueries({ queryKey: ["agency"] });
+          }}
+        />
+      </Card>
+    </li>
+  );
 }
 
 function AddShow({ onClose }: { onClose: () => void }) {
@@ -87,7 +116,7 @@ function AddShow({ onClose }: { onClose: () => void }) {
   const add = useMutation({
     mutationFn: (values: Record<string, string>) => post("/agency/screenings", values),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: queries.agencyShows().queryKey });
+      await client.invalidateQueries({ queryKey: ["agency"] });
       announce("Show added");
       onClose();
     },
@@ -98,7 +127,7 @@ function AddShow({ onClose }: { onClose: () => void }) {
   };
   return (
     <Dialog title="Add a show" onClose={onClose}>
-      <form className="stack" onSubmit={onSubmit}>
+      <form className="space-y-4" onSubmit={onSubmit}>
         <Select
           label="Movie"
           name="movie_id"
@@ -121,13 +150,11 @@ function AddShow({ onClose }: { onClose: () => void }) {
             label: `Screen ${s.screen_number}, ${s.capacity} seats`,
           }))}
         />
-        {screens.data?.length === 0 && <p className="note">This theater has no screens yet. Add one under Theaters.</p>}
+        {screens.data?.length === 0 && <p className="rounded-md bg-muted p-3 text-sm">This theater has no screens yet. Add one under Theaters.</p>}
         <Field label="Starts" name="start_time" type="datetime-local" min={nowInIndia().slice(0, 16)} hint="India time" required />
         <Field label="Ticket price in rupees" name="price" type="number" min="1" step="0.01" inputMode="decimal" required />
         <ErrorNote error={add.error ?? movies.error ?? theaters.error ?? screens.error} />
-        <button className="button" disabled={add.isPending}>
-          Add show
-        </button>
+        <Button size="lg" className="min-h-11 w-full" disabled={add.isPending}>Add show</Button>
       </form>
     </Dialog>
   );

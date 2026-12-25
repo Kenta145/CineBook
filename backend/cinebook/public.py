@@ -17,6 +17,10 @@ SHOWS = """
     JOIN cities c ON t.city_id = c.city_id
 """
 
+SEATS_LEFT = """s.capacity
+    - (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id)
+    - (SELECT COUNT(*) FROM seat_holds h WHERE h.screening_id = scr.screening_id AND h.expires_at > %s)"""
+
 
 @blueprint.get("/healthz")
 def health():
@@ -99,7 +103,9 @@ def movie_details(movie_id):
         movie = cursor.fetchone()
         if not movie:
             raise ApiError(404, "Movie not found")
-        query, values = SHOWS + " WHERE scr.start_time > %s AND scr.movie_id = %s", [clock.now(), movie_id]
+        query = SHOWS.replace("s.capacity,", f"s.capacity, {SEATS_LEFT} AS seats_left,")
+        query += " WHERE scr.start_time > %s AND scr.movie_id = %s"
+        values = [clock.now(), clock.now(), movie_id]
         if city_id:
             query += " AND t.city_id = %s"
             values.append(city_id)
@@ -149,6 +155,6 @@ def show_details(screening_id):
         show = cursor.fetchone()
         if not show:
             raise ApiError(404, "This show no longer exists.")
-        cursor.execute("SELECT title, poster_url FROM movies WHERE movie_id = %s", (show["movie_id"],))
+        cursor.execute("SELECT title, genre, poster_url FROM movies WHERE movie_id = %s", (show["movie_id"],))
         movie = cursor.fetchone()
-    return jsonify({**show, "movie_title": movie["title"], "poster_url": movie["poster_url"]})
+    return jsonify({**show, "movie_title": movie["title"], "genre": movie["genre"], "poster_url": movie["poster_url"]})

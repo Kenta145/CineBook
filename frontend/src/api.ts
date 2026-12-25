@@ -30,8 +30,8 @@ export type Show = {
   theater_address: string;
   city_name: string;
 };
-export type MovieDetails = Movie & { screenings: Show[] };
-export type ShowDetails = Show & { movie_title: string; poster_url: string | null };
+export type MovieDetails = Movie & { screenings: (Show & { seats_left: number })[] };
+export type ShowDetails = Show & { movie_title: string; genre: string | null; poster_url: string | null };
 export type SeatStatus = { booked: string[]; held: string[]; yours: string[]; seconds_left: number };
 
 export type Booking = {
@@ -70,7 +70,17 @@ export type Sales = {
   bookings: number;
   days: SalesDay[];
   movies: { title: string; tickets: number; revenue: string }[];
-  upcoming: (Omit<AgencyShow, "end_time" | "price"> & { capacity: number; sold: number })[];
+  upcoming: Omit<AgencyShow, "end_time" | "price" | "movie_id" | "genre" | "poster_url">[];
+  upcoming_count: number;
+  occupancy: number;
+  recent: {
+    movie_title: string;
+    theater_name: string;
+    start_time: string;
+    created_at: string;
+    tickets: number;
+    total: string;
+  }[];
 };
 
 export type TheaterListing = Theater & {
@@ -86,6 +96,11 @@ export type AgencyShow = {
   start_time: string;
   end_time: string;
   price: string;
+  capacity: number;
+  sold: number;
+  movie_id: number;
+  genre: string | null;
+  poster_url: string | null;
 };
 
 export class ApiError extends Error {
