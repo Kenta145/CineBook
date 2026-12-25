@@ -47,6 +47,28 @@ export type Booking = {
   seats: string[];
 };
 
+export type Payment = {
+  reference: string;
+  screening_id: number | null;
+  status: "pending" | "paid" | "declined" | "refunded";
+  amount: string;
+  movie_title: string;
+  theater_name: string;
+  start_time: string;
+  seats: string[];
+};
+export type Refund = Payment & { reason: "customer" | "theater" | "seats"; refunded_at: string };
+
+export type SalesDay = { date: string; revenue: string; tickets: number };
+export type Sales = {
+  revenue: string;
+  tickets: number;
+  bookings: number;
+  days: SalesDay[];
+  movies: { title: string; tickets: number; revenue: string }[];
+  upcoming: (Omit<AgencyShow, "end_time" | "price"> & { capacity: number; sold: number })[];
+};
+
 export type Theater = { theater_id: number; name: string; address: string; city_name: string };
 export type Screen = { screen_id: number; screen_number: number; capacity: number };
 export type AgencyShow = {
@@ -106,6 +128,10 @@ export const queries = {
   bookings: () => query<Booking[]>("/user/bookings", "bookings"),
   booking: (reference: string) =>
     query<Booking>(`/bookings/${encodeURIComponent(reference)}`, "bookings", reference),
+  payment: (reference: string) =>
+    query<Payment>(`/payments/${encodeURIComponent(reference)}`, "payment", reference),
+  refunds: () => query<Refund[]>("/user/refunds", "refunds"),
+  sales: (days: number) => query<Sales>(`/agency/sales?days=${days}`, "agency", "sales", days),
   theaters: () => query<Theater[]>("/agency/theaters", "agency", "theaters"),
   screens: (theaterId: string | number) =>
     query<Screen[]>(`/agency/theaters/${theaterId}/screens`, "agency", "screens", String(theaterId)),

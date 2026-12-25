@@ -3,12 +3,13 @@
 Does nothing if the demo agency already exists.
 """
 import os
+import secrets
 from datetime import datetime, time, timedelta
 
 from werkzeug.security import generate_password_hash
 
 from app import app
-from cinebook import clock
+from cinebook import clock, seats, tickets
 from cinebook.db import transaction
 
 PASSWORD = "demo-password"
@@ -60,6 +61,11 @@ def seed():
             movies.append((movie_id, minutes))
 
         tomorrow = clock.now().date() + timedelta(days=1)
+        # Someone nobody can log in as, whose bookings give the sales page something to show.
+        guest_id = insert(
+            "INSERT INTO users (username, email, password) VALUES ('guest', 'guest@example.com', %s)",
+            generate_password_hash(secrets.token_hex(16)),
+        )
         turn = 0
         for name, address, city, screens in THEATERS:
             cursor.execute("SELECT city_id FROM cities WHERE name = %s", (city,))
@@ -77,11 +83,20 @@ def seed():
                         movie_id, minutes = movies[turn % len(movies)]
                         turn += 1
                         start = datetime.combine(tomorrow + timedelta(days=day), time(hour))
-                        insert(
+                        price = 200 + 50 * number
+                        screening_id = insert(
                             """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price)
                                VALUES (%s, %s, %s, %s, %s)""",
-                            movie_id, screen_id, start, start + timedelta(minutes=minutes), 200 + 50 * number,
+                            movie_id, screen_id, start, start + timedelta(minutes=minutes), price,
                         )
+                        count = turn * 7 % 5  # from none to four seats, in the middle of the hall
+                        if count:
+                            chosen = seats.labels(capacity)[33 : 33 + count]
+                            booking = tickets.create(cursor, guest_id, screening_id, chosen, price * count)
+                            cursor.execute(
+                                "UPDATE orders SET created_at = %s WHERE reference = %s",
+                                (clock.now() - timedelta(days=turn * 5 % 21), booking["reference"]),
+                            )
     print(f"Demo data added. Log in as user@example.com or agency@example.com, password: {PASSWORD}")
 
 

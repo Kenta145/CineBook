@@ -36,6 +36,24 @@ def require_theater(cursor, theater_id):
         raise ApiError(404, "Theater not found")
 
 
+def delete_shows(cursor, condition, value):
+    """Delete shows matching a condition on scr or s, and refund their bookings."""
+    cursor.execute(
+        f"""SELECT scr.screening_id FROM screenings scr JOIN screens s ON scr.screen_id = s.screen_id
+            WHERE {condition} FOR UPDATE""",
+        (value,),
+    )
+    shows = tuple(row["screening_id"] for row in cursor.fetchall())
+    if not shows:
+        return
+    placeholders = ", ".join(["%s"] * len(shows))
+    # FOR UPDATE reads the latest data, including bookings made a moment ago.
+    cursor.execute(f"SELECT order_id FROM orders WHERE screening_id IN ({placeholders}) FOR UPDATE", shows)
+    tickets.refund(cursor, "theater", [row["order_id"] for row in cursor.fetchall()])
+    cursor.execute(f"DELETE FROM bookings WHERE screening_id IN ({placeholders})", shows)
+    cursor.execute(f"DELETE FROM screenings WHERE screening_id IN ({placeholders})", shows)
+
+
 # --- Movies ---
 
 
@@ -137,17 +155,7 @@ def add_theater():
 def delete_theater(theater_id):
     with transaction() as cursor:
         require_theater(cursor, theater_id)
-        cursor.execute(
-            """DELETE b FROM bookings b
-               JOIN screenings scr ON b.screening_id = scr.screening_id
-               JOIN screens s ON scr.screen_id = s.screen_id
-               WHERE s.theater_id = %s""",
-            (theater_id,),
-        )
-        cursor.execute(
-            "DELETE scr FROM screenings scr JOIN screens s ON scr.screen_id = s.screen_id WHERE s.theater_id = %s",
-            (theater_id,),
-        )
+        delete_shows(cursor, "s.theater_id = %s", theater_id)
         cursor.execute("DELETE FROM screens WHERE theater_id = %s", (theater_id,))
         cursor.execute("DELETE FROM theaters WHERE theater_id = %s", (theater_id,))
     return jsonify(message="Theater and all associated screens, screenings, and bookings deleted successfully!")
@@ -195,12 +203,7 @@ def delete_screen(theater_id, screen_id):
         )
         if not cursor.fetchone():
             raise ApiError(404, "Screen not found")
-        cursor.execute(
-            """DELETE b FROM bookings b JOIN screenings scr ON b.screening_id = scr.screening_id
-               WHERE scr.screen_id = %s""",
-            (screen_id,),
-        )
-        cursor.execute("DELETE FROM screenings WHERE screen_id = %s", (screen_id,))
+        delete_shows(cursor, "scr.screen_id = %s", screen_id)
         cursor.execute("DELETE FROM screens WHERE screen_id = %s", (screen_id,))
     return jsonify(message="Screen and all associated screenings and bookings deleted successfully!")
 
@@ -284,13 +287,12 @@ def delete_screening(screening_id):
             """SELECT scr.screening_id FROM screenings scr
                JOIN screens s ON scr.screen_id = s.screen_id
                JOIN theaters t ON s.theater_id = t.theater_id
-               WHERE scr.screening_id = %s AND t.agency_id = %s FOR UPDATE""",
+               WHERE scr.screening_id = %s AND t.agency_id = %s""",
             (screening_id, session["agency_id"]),
         )
         if not cursor.fetchone():
             raise ApiError(404, "Screening not found")
-        cursor.execute("DELETE FROM bookings WHERE screening_id = %s", (screening_id,))
-        cursor.execute("DELETE FROM screenings WHERE screening_id = %s", (screening_id,))
+        delete_shows(cursor, "scr.screening_id = %s", screening_id)
     return jsonify(message="Screening and associated bookings deleted successfully!")
 
 

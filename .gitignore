@@ -19,6 +19,7 @@ backend/.venv/
 # Environment and secrets
 .env
 .env.*
+!.env.example
 *.env
 *.key
 *.pem

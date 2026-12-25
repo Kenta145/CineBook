@@ -35,7 +35,7 @@ def claim(cursor, screening_id, chosen):
     on the show: the caller replaces them with a new hold or a booking.
     """
     cursor.execute(
-        "SELECT screen_id, start_time, price FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,)
+        "SELECT screen_id, start_time FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,)
     )
     show = cursor.fetchone()
     if not show:
@@ -60,7 +60,6 @@ def claim(cursor, screening_id, chosen):
     taken = {row["seat_number"] for row in cursor.fetchall()} & set(chosen)
     if taken:
         raise ApiError(409, f"Already taken: {', '.join(seats.in_order(taken))}. Please choose other seats.")
-    return show
 
 
 @blueprint.get("/screenings/<int:screening_id>/seats")
@@ -118,29 +117,6 @@ def release_seats(screening_id):
     return jsonify(message="Seats released.")
 
 
-@blueprint.post("/bookings")
-@login_required("user")
-def create_booking():
-    data = json_body()
-    screening_id = integer(data, "screening_id", "Showtime")
-    chosen = requested_seats(data)
-    reference = tickets.new_reference()
-    with transaction() as cursor:
-        show = claim(cursor, screening_id, chosen)
-        cursor.execute(
-            "INSERT INTO orders (reference, user_id, screening_id, total) VALUES (%s, %s, %s, %s)",
-            (reference, session["user_id"], screening_id, show["price"] * len(chosen)),
-        )
-        order_id = cursor.lastrowid
-        for seat in chosen:
-            cursor.execute(
-                "INSERT INTO bookings (order_id, user_id, screening_id, seat_number) VALUES (%s, %s, %s, %s)",
-                (order_id, session["user_id"], screening_id, seat),
-            )
-        booking = tickets.find_one(cursor, "o.order_id = %s", order_id)
-    return jsonify(booking), 201
-
-
 @blueprint.get("/user/bookings")
 @login_required("user")
 def user_bookings():
@@ -184,5 +160,6 @@ def cancel_booking(reference):
             raise ApiError(409, "This ticket has already been used.")
         if booking["start_time"] <= clock.now():
             raise ApiError(409, "This show has already started, so it can no longer be cancelled.")
+        tickets.refund(cursor, "customer", [order["order_id"]])
         cursor.execute("DELETE FROM orders WHERE order_id = %s", (order["order_id"],))
     return jsonify(message="Booking canceled successfully!")

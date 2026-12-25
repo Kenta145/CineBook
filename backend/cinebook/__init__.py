@@ -1,9 +1,11 @@
+import os
 from datetime import date
 
 from flask import Flask
 from flask.json.provider import DefaultJSONProvider
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import agency, auth, bookings, config, db, errors, public, site
+from . import agency, auth, bookings, config, db, errors, monitoring, payments, public, sales, site
 
 
 class JSONProvider(DefaultJSONProvider):
@@ -20,9 +22,14 @@ def create_app():
     app = Flask(__name__, static_folder=None)
     app.json = JSONProvider(app)
     app.config.update(config.load())
+    proxies = int(os.environ.get("TRUSTED_PROXIES", 0))
+    if proxies:
+        # Without this, everyone behind the web server shares one login limit.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies)
+    monitoring.init_app(app, production=config.is_production())
     db.init_app(app)
     errors.init_app(app)
-    for module in (public, auth, bookings, agency):
+    for module in (public, auth, bookings, payments, agency, sales):
         app.register_blueprint(module.blueprint, url_prefix="/api" + (module.blueprint.url_prefix or ""))
     app.register_blueprint(site.blueprint)
     return app

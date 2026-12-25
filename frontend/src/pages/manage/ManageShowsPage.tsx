@@ -62,7 +62,7 @@ function ShowsByDay({ shows }: { shows: AgencyShow[] }) {
               label="Delete"
               about={`${show.movie_title}, ${longDate(day)} ${time(show.start_time)}`}
               question="Delete this show?"
-              explanation={`${show.movie_title}, ${longDate(day)}, ${time(show.start_time)}. Any tickets customers have for it are deleted too, and they are not told.`}
+              explanation={`${show.movie_title}, ${longDate(day)}, ${time(show.start_time)}. Customers with tickets are refunded, and see that you cancelled it under My tickets.`}
               action="Delete show"
               done="Show deleted"
               run={async () => {

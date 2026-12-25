@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { type Booking, post, queries, type ShowDetails } from "../api";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { type Payment, post, queries, type ShowDetails } from "../api";
 import { countdown, dateAndTime, rupees } from "../format";
 import { ErrorNote, Loaded, PageTitle } from "../ui";
 
@@ -31,21 +31,16 @@ type CheckoutProps = { show: ShowDetails; seats: string[]; holdEndsAt: number };
 
 function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
   const navigate = useNavigate();
-  const client = useQueryClient();
+  const problem = useLocation().state?.problem as string | undefined;
   const secondsLeft = useSecondsUntil(holdEndsAt);
   const seatsPage = `/shows/${show.screening_id}`;
 
-  const book = useMutation({
-    mutationFn: () => post<Booking>("/bookings", { screening_id: show.screening_id, seats }),
-    onSuccess: (booking) => {
-      client.setQueryData(queries.booking(booking.reference).queryKey, booking);
-      navigate(`/tickets/${booking.reference}`, { replace: true, state: { isNew: true } });
-      client.invalidateQueries({ queryKey: queries.bookings().queryKey, exact: true });
-      client.invalidateQueries({ queryKey: queries.seats(String(show.screening_id)).queryKey, refetchType: "none" });
-    },
+  const pay = useMutation({
+    mutationFn: () => post<Payment>("/payments", { screening_id: show.screening_id }),
+    onSuccess: (payment) => navigate(`/pay/${payment.reference}`),
   });
 
-  if (seats.length === 0 || (secondsLeft === 0 && !book.isPending)) {
+  if (seats.length === 0 || (secondsLeft === 0 && !pay.isPending)) {
     return (
       <div className="narrow stack">
         <PageTitle title="Seats released">Your seats are no longer held</PageTitle>
@@ -58,7 +53,7 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
   }
   return (
     <div className="narrow stack">
-      <PageTitle title="Confirm booking">Confirm your booking</PageTitle>
+      <PageTitle title="Check your booking">Check your booking</PageTitle>
       <p>
         Your seats are held for <strong role="timer">{countdown(secondsLeft)}</strong>
       </p>
@@ -78,9 +73,9 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
           <strong>{rupees(seats.length * Number(show.price))}</strong>
         </dd>
       </dl>
-      <ErrorNote error={book.error} />
-      <button className="button" disabled={book.isPending} onClick={() => book.mutate()}>
-        Confirm booking
+      <ErrorNote error={pay.error ?? problem} />
+      <button className="button" disabled={pay.isPending} onClick={() => pay.mutate()}>
+        Pay {rupees(seats.length * Number(show.price))}
       </button>
       <Link className="button button-quiet" to={seatsPage}>
         Change seats

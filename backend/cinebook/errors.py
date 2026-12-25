@@ -1,4 +1,4 @@
-from flask import jsonify
+from flask import g, jsonify
 from werkzeug.exceptions import HTTPException
 
 
@@ -22,5 +22,5 @@ def init_app(app):
 
     @app.errorhandler(Exception)
     def unexpected_error(error):
-        app.logger.exception("Unhandled error")
-        return jsonify(error="Something went wrong. Please try again."), 500
+        app.logger.exception("Unhandled error in request %s", g.request_id)
+        return jsonify(error=f"Something went wrong. Please try again. (Problem {g.request_id})"), 500

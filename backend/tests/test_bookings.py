@@ -7,8 +7,27 @@ import pytest
 from conftest import Account, make_past
 
 
+def hold(account, screening_id, *seats):
+    return account.post("/api/holds", json={"screening_id": screening_id, "seats": list(seats)})
+
+
+def start_payment(account, screening_id):
+    return account.post("/api/payments", json={"screening_id": screening_id})
+
+
+def answer(account, payment, outcome="approve"):
+    return account.post(f"/api/payments/{payment}/simulate", json={"outcome": outcome})
+
+
 def book(account, screening_id, *seats):
-    return account.post("/api/bookings", json={"screening_id": screening_id, "seats": list(seats)})
+    """The whole path to a ticket: hold, pay, booked. Returns the first refusal, if any."""
+    held = hold(account, screening_id, *seats)
+    if held.status_code != 201:
+        return held
+    payment = start_payment(account, screening_id)
+    if payment.status_code != 201:
+        return payment
+    return answer(account, payment.json["reference"])
 
 
 def booked(client, screening_id):
@@ -57,7 +76,7 @@ def test_seat_that_does_not_exist_is_rejected(user, screening_id, seat):
 
 @pytest.mark.parametrize("seats", [[], "A1", None, ["A1", "A1"], [f"A{n}" for n in range(1, 11)] + ["B1"]])
 def test_bad_seat_list_is_rejected(user, screening_id, seats):
-    response = user.post("/api/bookings", json={"screening_id": screening_id, "seats": seats})
+    response = user.post("/api/holds", json={"screening_id": screening_id, "seats": seats})
     assert response.status_code == 400
 
 

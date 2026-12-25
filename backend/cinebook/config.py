@@ -6,9 +6,13 @@ from pathlib import Path
 PUBLISHED_KEY = "your_secret_key"  # was the default in this public repository
 
 
+def is_production():
+    return os.environ.get("CINEBOOK_ENV") == "production"
+
+
 def load():
     env = os.environ
-    production = env.get("CINEBOOK_ENV") == "production"
+    production = is_production()
     secret_key = env.get("SECRET_KEY")
     if secret_key == PUBLISHED_KEY:
         secret_key = None
@@ -18,6 +22,11 @@ def load():
             raise RuntimeError("Set SECRET_KEY to a long random value of your own.")
         if not env.get("MYSQL_PASSWORD"):
             raise RuntimeError("Set MYSQL_PASSWORD.")
+        if env.get("PAYMENTS") != "simulated":
+            raise RuntimeError(
+                "Only simulated payments are available, so customers get tickets without paying. "
+                "Set PAYMENTS=simulated to confirm that this is what you want."
+            )
     elif not secret_key:
         logging.getLogger(__name__).warning(
             "SECRET_KEY is not set, so everyone is logged out whenever the server restarts."

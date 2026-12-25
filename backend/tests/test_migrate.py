@@ -54,6 +54,8 @@ def test_upgrade_keeps_bookings_and_turns_dollars_into_rupees_once(old, db):
     migrate(connection)
     assert is_current(connection)
 
+    cursor.execute("SELECT version FROM schema_version")
+    assert [row["version"] for row in cursor.fetchall()] == [2, 3]
     cursor.execute("SELECT price FROM screenings")
     assert cursor.fetchone()["price"] == 332
     cursor.execute(
@@ -73,3 +75,20 @@ def test_new_database_needs_no_upgrade(db):
     connection = connect(database=TEST_DB)
     assert is_current(connection)
     connection.close()
+
+
+def test_empty_database_is_created_and_an_existing_one_is_kept(old, db):
+    from migrate import prepare
+
+    connection, cursor = old
+    prepare(connection)
+    cursor.execute("SELECT COUNT(*) AS n FROM orders")
+    assert cursor.fetchone()["n"] == 3
+
+    cursor.execute(f"DROP DATABASE {OLD_DB}")
+    cursor.execute(f"CREATE DATABASE {OLD_DB}")
+    cursor.execute(f"USE {OLD_DB}")
+    prepare(connection)
+    assert structure(cursor, OLD_DB) == structure(db, TEST_DB)
+    cursor.execute("SELECT COUNT(*) AS n FROM cities")
+    assert cursor.fetchone()["n"] == 10

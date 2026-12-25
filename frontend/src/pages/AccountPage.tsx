@@ -20,7 +20,7 @@ export function AccountPage({ mode }: { mode: "login" | "register" }) {
       return client.fetchQuery({ ...queries.session(), staleTime: 0 });
     },
     onSuccess: () => {
-      client.removeQueries({ predicate: (query) => ["bookings", "agency", "seats"].includes(String(query.queryKey[0])) });
+      client.removeQueries({ predicate: (query) => ["bookings", "refunds", "payment", "agency", "seats"].includes(String(query.queryKey[0])) });
       navigate(safeNext(params.get("next"), isAgency ? "/manage/shows" : "/"), { replace: true });
     },
   });

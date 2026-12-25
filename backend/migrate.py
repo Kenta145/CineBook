@@ -2,15 +2,18 @@
 
     python backend/migrate.py
 
-Safe to run more than once. Back up the database first.
+Safe to run more than once. Back up the database first. If the database is
+empty, this creates the tables.
 """
+from pathlib import Path
+
 from cinebook import config
 from cinebook.db import connection_options
 from cinebook.tickets import new_reference
 
 import mysql.connector
 
-LATEST = 2
+LATEST = 3
 OLD_RUPEES_PER_DOLLAR = 83  # the rate the site used while prices were stored in dollars
 
 
@@ -37,8 +40,25 @@ def is_current(connection):
 
 
 def migrate(connection):
-    if not is_current(connection):
+    if current_version(connection) < 2:
         add_orders_and_rupees(connection)
+    if current_version(connection) < 3:
+        add_payments(connection)
+
+
+def prepare(connection):
+    """Create the tables in an empty database, or upgrade an existing one."""
+    cursor = connection.cursor(buffered=True)
+    if exists(cursor, "users"):
+        migrate(connection)
+        return
+    script = (Path(__file__).parent / "init_db.sql").read_text()
+    lines = [line.split("--")[0] for line in script.splitlines()]
+    for statement in "\n".join(lines).split(";"):
+        # The database itself already exists, under a name of the owner's choice.
+        if statement.strip() and not statement.strip().startswith(("CREATE DATABASE", "USE ")):
+            cursor.execute(statement)
+    connection.commit()
 
 
 def add_orders_and_rupees(connection):
@@ -101,12 +121,64 @@ def add_orders_and_rupees(connection):
                    WHERE user_id = %s AND screening_id = %s AND booking_time <=> %s AND order_id IS NULL""",
                 (cursor.lastrowid, *key),
             )
-        cursor.execute("INSERT INTO schema_version (version) VALUES (%s)", (LATEST,))
+        cursor.execute("INSERT INTO schema_version (version) VALUES (2)")
         connection.commit()
     except BaseException:
         connection.rollback()
         raise
     cursor.execute("ALTER TABLE bookings MODIFY order_id INT NOT NULL")
+
+
+def add_payments(connection):
+    cursor = connection.cursor(dictionary=True, buffered=True)
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS payments (
+            payment_id INT AUTO_INCREMENT PRIMARY KEY,
+            reference CHAR(13) NOT NULL UNIQUE,
+            user_id INT NOT NULL,
+            screening_id INT NULL,
+            order_id INT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            amount DECIMAL(12, 2) NOT NULL,
+            seats VARCHAR(1000) NOT NULL,
+            movie_title VARCHAR(255) NOT NULL,
+            theater_name VARCHAR(255) NOT NULL,
+            start_time DATETIME NOT NULL,
+            created_at DATETIME NOT NULL,
+            refunded_at DATETIME NULL,
+            refund_reason VARCHAR(20) NULL,
+            FOREIGN KEY (user_id) REFERENCES users(user_id),
+            FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE SET NULL,
+            FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE SET NULL
+        )"""
+    )
+    connection.commit()
+    connection.start_transaction()
+    try:
+        # Existing bookings count as paid, so cancelling one shows up like any other.
+        cursor.execute(
+            """SELECT o.order_id, o.user_id, o.screening_id, o.total, o.created_at, m.title, t.name, scr.start_time,
+                      GROUP_CONCAT(b.seat_number ORDER BY b.booking_id) AS seats
+               FROM orders o
+               JOIN bookings b ON b.order_id = o.order_id
+               JOIN screenings scr ON o.screening_id = scr.screening_id
+               JOIN movies m ON scr.movie_id = m.movie_id
+               JOIN screens s ON scr.screen_id = s.screen_id
+               JOIN theaters t ON s.theater_id = t.theater_id
+               GROUP BY o.order_id, o.user_id, o.screening_id, o.total, o.created_at, m.title, t.name, scr.start_time"""
+        )
+        for order in cursor.fetchall():
+            cursor.execute(
+                """INSERT INTO payments (reference, status, order_id, user_id, screening_id, amount, created_at,
+                                         movie_title, theater_name, start_time, seats)
+                   VALUES (%s, 'paid', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (new_reference("PY"), *order.values()),
+            )
+        cursor.execute("INSERT INTO schema_version (version) VALUES (3)")
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 def connect():
@@ -115,8 +187,5 @@ def connect():
 
 if __name__ == "__main__":
     database = connect()
-    if is_current(database):
-        print("The database is already up to date.")
-    else:
-        migrate(database)
-        print("The database is up to date. Prices are now in rupees.")
+    prepare(database)
+    print("The database is up to date.")

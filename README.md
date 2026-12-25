@@ -50,6 +50,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 │   ├── seed_demo.py                 adds demo accounts, movies and shows
 │   ├── seed_tmdb.py                 adds popular movies from TMDB
 │   └── tests/                       backend tests
+├── Dockerfile, compose.yaml         the package for putting the site online
 └── scripts/dev.sh                   one-command setup on Linux
 ```
 
@@ -61,6 +62,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Movie cards with posters and genres
 - Detailed movie pages with showtime selection
 - Seats held for 5 minutes during checkout
+- Simulated payments, with refunds shown under My tickets
 - One booking for up to 10 seats, with a QR code ticket
 - Booking history page for logged-in users
 
@@ -71,6 +73,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Screen management inside theaters
 - Movie catalog management
 - Screening scheduling and deletion
+- Sales report by day and movie, and how full the next shows are
 - Ticket checks at the door, by number or barcode scanner
 
 ## Setup
@@ -128,9 +131,15 @@ Set these as environment variables:
 | `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_DB` | `localhost`, `3306`, `root`, `cinema1` | |
 | `MYSQL_PASSWORD` | `root` | Required in production |
 | `SECRET_KEY` | random at each start | Signs logins. Required in production |
+| `PAYMENTS` | | Must be `simulated` in production, to confirm that nobody is charged |
+| `TRUSTED_PROXIES` | `0` | How many proxies are in front of the server |
 | `CINEBOOK_ENV` | | `production` requires the secrets above and HTTPS |
 | `FLASK_DEBUG` | off | `1` for auto-reload. Never use it on a public server |
 | `TMDB_API_KEY` | | Only for `seed_tmdb.py` |
+
+## Putting it online
+
+See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Tests
 
@@ -158,9 +167,11 @@ All addresses start with `/api`. Some of the core ones:
 - `POST /agency/login`
 - `GET /session`
 - `POST /logout`
-- `POST /bookings`
+- `POST /payments`, `GET /payments/<reference>`, `POST /payments/<reference>/simulate`
 - `GET /bookings/<reference>`, `DELETE /bookings/<reference>`
 - `GET /bookings/<reference>/qr.svg`
+- `GET /user/refunds`
+- `GET /agency/sales?days=30`
 - `POST /agency/check-in`
 - `GET /user/bookings`
 

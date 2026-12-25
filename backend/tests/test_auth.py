@@ -20,11 +20,12 @@ def test_session_signed_with_the_old_public_key_is_rejected(client, agency, db):
     assert client.get("/api/agency/theaters").status_code == 401
 
 
-@pytest.mark.parametrize("missing", ["SECRET_KEY", "MYSQL_PASSWORD"])
+@pytest.mark.parametrize("missing", ["SECRET_KEY", "MYSQL_PASSWORD", "PAYMENTS"])
 def test_production_refuses_to_start_without_secrets(monkeypatch, missing):
     from cinebook import create_app
 
     monkeypatch.setenv("CINEBOOK_ENV", "production")
+    monkeypatch.setenv("PAYMENTS", "simulated")
     monkeypatch.setenv("SECRET_KEY", "a-real-secret")
     monkeypatch.setenv("MYSQL_PASSWORD", "a-real-password")
     create_app()
@@ -37,6 +38,7 @@ def test_production_refuses_the_old_public_key(monkeypatch):
     from cinebook import create_app
 
     monkeypatch.setenv("CINEBOOK_ENV", "production")
+    monkeypatch.setenv("PAYMENTS", "simulated")
     monkeypatch.setenv("MYSQL_PASSWORD", "a-real-password")
     monkeypatch.setenv("SECRET_KEY", "your_secret_key")
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
@@ -114,3 +116,17 @@ def test_session_cookie_is_protected(client, user):
     cookie = login(client, "user", user.email).headers["Set-Cookie"]
     assert "HttpOnly" in cookie
     assert "SameSite=Lax" in cookie
+
+
+def test_login_limit_sees_real_visitors_behind_a_proxy(monkeypatch):
+    from cinebook import create_app
+
+    monkeypatch.setenv("TRUSTED_PROXIES", "1")
+    app = create_app()
+    app.config["LOGIN_ATTEMPTS_PER_MINUTE"] = 1
+
+    def attempt(visitor):
+        headers = {"X-Forwarded-For": f"6.6.6.6, {visitor}"}  # the first part can be made up by the visitor
+        return login(app.test_client(), "user", "someone", "wrong-password", headers=headers).status_code
+
+    assert [attempt("203.0.113.1"), attempt("203.0.113.2"), attempt("203.0.113.1")] == [401, 401, 429]

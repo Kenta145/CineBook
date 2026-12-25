@@ -1,11 +1,7 @@
 import pytest
 
 from conftest import Account, make_past
-from test_bookings import book, booked
-
-
-def hold(account, screening_id, *seats):
-    return account.post("/api/holds", json={"screening_id": screening_id, "seats": list(seats)})
+from test_bookings import answer, book, hold, start_payment
 
 
 def seats(client, screening_id):
@@ -51,10 +47,11 @@ def test_expired_hold_frees_the_seats(user, rival, screening_id, db):
     assert book(rival, screening_id, "A2").status_code == 201
 
 
-def test_expired_hold_can_still_be_booked_if_nobody_took_the_seat(user, screening_id, db):
+def test_payment_finished_after_the_hold_ends_still_gets_free_seats(user, screening_id, db):
     hold(user, screening_id, "A1")
+    payment = start_payment(user, screening_id).json["reference"]
     expire(db)
-    assert book(user, screening_id, "A1").status_code == 201
+    assert answer(user, payment).status_code == 201
 
 
 def test_new_hold_replaces_the_old_one(user, rival, screening_id):

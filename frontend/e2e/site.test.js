@@ -76,7 +76,7 @@ describe("booking", () => {
     for (const seat of picked) await page.locator(`[aria-label="${seatLabel(seat)}"][aria-pressed=true]`).waitFor();
     const showId = page.url().match(/shows\/(\d+)/)[1];
     await page.getByRole("button", { name: "Hold seats" }).tap();
-    await page.getByRole("heading", { name: "Confirm your booking" }).waitFor();
+    await page.getByRole("heading", { name: "Check your booking" }).waitFor();
     assert.match(await page.getByRole("timer").innerText(), /^(5:00|4:5\d)$/);
 
     // The hold survives a refresh, and others see the seats as taken.
@@ -85,7 +85,13 @@ describe("booking", () => {
     const other = await open(`/shows/${showId}`);
     for (const seat of picked) await other.getByLabel(`${seatLabel(seat)}, taken`, { exact: true }).waitFor();
 
-    await page.getByRole("button", { name: "Confirm booking" }).tap();
+    // A declined payment books nothing and leads back to checkout.
+    await page.getByRole("button", { name: /^Pay ₹/ }).tap();
+    await page.getByText("This is a test payment").waitFor();
+    await page.getByRole("button", { name: "Decline payment" }).tap();
+    await page.getByRole("alert").getByText("Nothing was charged").waitFor();
+    await page.getByRole("button", { name: /^Pay ₹/ }).tap();
+    await page.getByRole("button", { name: "Approve payment" }).tap();
     await page.getByRole("heading", { name: "You’re booked" }).waitFor();
     const ticket = await page.locator(".ticket").innerText();
     assert.ok(ticket.includes(picked.join(", ")) && ticket.toLowerCase().includes(shownTime.toLowerCase()), ticket);
@@ -97,6 +103,8 @@ describe("booking", () => {
     await item.getByRole("button", { name: /^Cancel/ }).tap();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel booking" }).tap();
     await item.waitFor({ state: "detached" });
+    await page.getByText(/^Refunds \(/).tap();
+    await page.getByText("You cancelled this booking").first().waitFor();
 
     await page.getByRole("button", { name: "Log out" }).tap();
     await page.getByRole("link", { name: "Log in" }).waitFor();
@@ -232,6 +240,44 @@ describe("agency", () => {
     assert.deepEqual(page.problems, []);
   });
 
+  test("a sale appears in the report, and deleting the show tells the customer", async () => {
+    const page = await open("/manage/sales", { as: "agency" });
+    const customer = await open("/", { as: "user" });
+    const send = (target, method, path, body) =>
+      target.evaluate(
+        async ([method, path, body]) => {
+          const headers = { "Content-Type": "application/json" };
+          return (await fetch(`/api${path}`, { method, headers, body: JSON.stringify(body) })).json();
+        },
+        [method, path, body],
+      );
+    const [theater] = await api(page, "/agency/theaters");
+    const [screen] = await api(page, `/agency/theaters/${theater.theater_id}/screens`);
+    const title = `Sales Test ${Date.now()}`;
+    const { movie_id } = await send(page, "POST", "/agency/movies", { title });
+    const day = 1 + Math.floor(Math.random() * 28);
+    const start_time = `${2040 + Math.floor(Math.random() * 50)}-06-${String(day).padStart(2, "0")}T10:00`;
+    const { screening_id } = await send(page, "POST", "/agency/screenings", {
+      movie_id, screen_id: screen.screen_id, start_time, price: "275",
+    });
+    await send(customer, "POST", "/holds", { screening_id, seats: ["A1", "A2"] });
+    const payment = await send(customer, "POST", "/payments", { screening_id });
+    await send(customer, "POST", `/payments/${payment.reference}/simulate`, { outcome: "approve" });
+
+    await page.reload();
+    const row = page.getByRole("row", { name: new RegExp(title) });
+    assert.match(await row.innerText(), /2\s+₹550/);
+    await page.locator(".chart-day").last().hover();
+    await page.locator("figcaption", { hasText: /tickets?$/ }).waitFor();
+
+    await send(page, "DELETE", `/agency/screenings/${screening_id}`);
+    await send(page, "DELETE", `/agency/movies/${movie_id}`);
+    await customer.goto(`${SITE}/tickets`);
+    const notice = customer.locator(".note", { hasText: "Cancelled by the theater" });
+    await notice.getByText(title).waitFor();
+    assert.match(await notice.innerText(), /₹550 refunded/);
+  });
+
   test("ticket check explains why a ticket is refused", async () => {
     const page = await open("/manage/check-in", { as: "agency" });
     await page.keyboard.type("CB-<b>x</b>"); // the field is ready without a click
@@ -285,5 +331,12 @@ describe("accessibility and phone layout", () => {
   check("agency theaters", "/manage/theaters", { as: "agency" });
   check("agency movies", "/manage/movies", { as: "agency" });
   check("add show dialog", "/manage/shows", { as: "agency" }, (page) => page.getByRole("button", { name: "Add show" }).click());
+  check("payment", "/", { as: "user" }, async (page) => {
+    await seatMap(page);
+    await page.getByRole("button", { name: "Hold seats" }).click();
+    await page.getByRole("button", { name: /^Pay ₹/ }).click();
+    await page.getByRole("button", { name: "Approve payment" }).waitFor();
+  });
+  check("agency sales", "/manage/sales", { as: "agency" });
   check("check in", "/manage/check-in", { as: "agency" });
 });

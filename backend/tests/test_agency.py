@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import Account, Venue, at
+from test_bookings import book
 
 
 def test_movie_with_only_a_title_can_be_added(agency):
@@ -76,7 +77,7 @@ def test_bad_screen_details_are_rejected(venue, agency, body):
 
 
 def test_theater_with_screens_shows_and_bookings_can_be_deleted(agency, venue, screening_id, user, db):
-    user.post("/api/bookings", json={"screening_id": screening_id, "seats": ["A1"]})
+    assert book(user, screening_id, "A1").status_code == 201
     assert agency.delete(f"/api/agency/theaters/{venue.theater_id}").status_code == 200
     for table in ("bookings", "screenings", "screens", "theaters"):
         db.execute(f"SELECT COUNT(*) AS n FROM {table}")

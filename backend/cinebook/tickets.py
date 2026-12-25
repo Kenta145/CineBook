@@ -1,6 +1,7 @@
 """Booking references, and bookings as customers and door staff see them."""
 import secrets
 
+from . import clock
 from .errors import ApiError
 from .seats import in_order
 
@@ -8,9 +9,24 @@ from .seats import in_order
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
-def new_reference():
+def new_reference(prefix="CB"):
     # About 49 random bits. References are also only looked up for a logged-in account.
-    return "CB-" + "".join(secrets.choice(ALPHABET) for _ in range(10))
+    return f"{prefix}-" + "".join(secrets.choice(ALPHABET) for _ in range(10))
+
+
+def create(cursor, user_id, screening_id, seat_numbers, total):
+    """Book seats that have already been checked and locked."""
+    cursor.execute(
+        "INSERT INTO orders (reference, user_id, screening_id, total, created_at) VALUES (%s, %s, %s, %s, %s)",
+        (new_reference(), user_id, screening_id, total, clock.now()),
+    )
+    order_id = cursor.lastrowid
+    for seat in seat_numbers:
+        cursor.execute(
+            "INSERT INTO bookings (order_id, user_id, screening_id, seat_number) VALUES (%s, %s, %s, %s)",
+            (order_id, user_id, screening_id, seat),
+        )
+    return find_one(cursor, "o.order_id = %s", order_id)
 
 
 def find(cursor, condition, *values):
@@ -47,3 +63,14 @@ def find_one(cursor, condition, *values):
     if not found:
         raise ApiError(404, "Booking not found")
     return found[0]
+
+
+def refund(cursor, reason, order_ids):
+    """Record that the money for these bookings goes back. Call before deleting them."""
+    if order_ids:
+        placeholders = ", ".join(["%s"] * len(order_ids))
+        cursor.execute(
+            f"""UPDATE payments SET status = 'refunded', refund_reason = %s, refunded_at = %s
+                WHERE status = 'paid' AND order_id IN ({placeholders})""",
+            (reason, clock.now(), *order_ids),
+        )

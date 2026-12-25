@@ -49,3 +49,20 @@ jobs:
           python backend/app.py &
           curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:5000/api/healthz
           cd frontend && npm run test:browser
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the package the way a server would
+        run: |
+          cp .env.example .env
+          sed -i "s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=$(openssl rand -hex 16)/; s/^PAYMENTS=.*/PAYMENTS=simulated/" .env
+          docker compose up -d --build --wait
+      - name: Site and database answer over HTTPS
+        run: |
+          curl -kfsS https://localhost/api/healthz
+          curl -kfsS https://localhost/ | grep CineBook
+      - if: failure()
+        run: docker compose logs

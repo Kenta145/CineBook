@@ -8,6 +8,7 @@ USE cinema1;
 
 -- Drop tables if they exist to ensure a clean slate
 DROP TABLE IF EXISTS schema_version;
+DROP TABLE IF EXISTS payments;
 DROP TABLE IF EXISTS seat_holds;
 DROP TABLE IF EXISTS bookings;
 DROP TABLE IF EXISTS orders;
@@ -149,6 +150,27 @@ CREATE TABLE seat_holds (
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE CASCADE
 );
 
+-- Kept after a booking or show is deleted, so customers can still see their refunds
+CREATE TABLE payments (
+    payment_id INT AUTO_INCREMENT PRIMARY KEY,
+    reference CHAR(13) NOT NULL UNIQUE,
+    user_id INT NOT NULL,
+    screening_id INT NULL,
+    order_id INT NULL, -- set once the payment has become a booking
+    status VARCHAR(20) NOT NULL DEFAULT 'pending', -- pending, paid, declined or refunded
+    amount DECIMAL(12, 2) NOT NULL, -- rupees
+    seats VARCHAR(1000) NOT NULL, -- like A1,A2
+    movie_title VARCHAR(255) NOT NULL,
+    theater_name VARCHAR(255) NOT NULL,
+    start_time DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    refunded_at DATETIME NULL,
+    refund_reason VARCHAR(20) NULL, -- customer, theater or seats
+    FOREIGN KEY (user_id) REFERENCES users(user_id),
+    FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE SET NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE SET NULL
+);
+
 -- Lets backend/migrate.py know what an existing database still needs
 CREATE TABLE schema_version (version INT NOT NULL);
-INSERT INTO schema_version (version) VALUES (2);
+INSERT INTO schema_version (version) VALUES (3);

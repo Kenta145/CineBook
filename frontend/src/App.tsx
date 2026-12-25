@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Clapperboard, Film, LogIn, LogOut, type LucideIcon, ScanLine, Store, Ticket } from "lucide-react";
+import { CalendarDays, ChartColumn, Clapperboard, Film, LogIn, LogOut, type LucideIcon, ScanLine, Store, Ticket } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { post, queries } from "./api";
@@ -7,6 +7,7 @@ import { AccountPage } from "./pages/AccountPage";
 import { CheckoutPage } from "./pages/CheckoutPage";
 import { MoviePage } from "./pages/MoviePage";
 import { MoviesPage } from "./pages/MoviesPage";
+import { PaymentPage } from "./pages/PaymentPage";
 import { SeatsPage } from "./pages/SeatsPage";
 import { TicketPage } from "./pages/TicketPage";
 import { TicketsPage } from "./pages/TicketsPage";
@@ -14,6 +15,7 @@ import { CheckInPage } from "./pages/manage/CheckInPage";
 import { ManageMoviesPage } from "./pages/manage/ManageMoviesPage";
 import { ManageShowsPage } from "./pages/manage/ManageShowsPage";
 import { ManageTheatersPage } from "./pages/manage/ManageTheatersPage";
+import { SalesPage } from "./pages/manage/SalesPage";
 import { ErrorNote, Loaded, PageTitle } from "./ui";
 
 export function App() {
@@ -27,6 +29,7 @@ export function App() {
         <Route path="register" element={<AccountPage key="register" mode="register" />} />
         <Route element={<Require kind="user" />}>
           <Route path="shows/:showId/checkout" element={<CheckoutPage />} />
+          <Route path="pay/:reference" element={<PaymentPage />} />
           <Route path="tickets" element={<TicketsPage />} />
           <Route path="tickets/:reference" element={<TicketPage />} />
         </Route>
@@ -35,6 +38,7 @@ export function App() {
           <Route path="shows" element={<ManageShowsPage />} />
           <Route path="theaters" element={<ManageTheatersPage />} />
           <Route path="movies" element={<ManageMoviesPage />} />
+          <Route path="sales" element={<SalesPage />} />
           <Route path="check-in" element={<CheckInPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
@@ -106,6 +110,7 @@ function Layout() {
                 <Tab to="/manage/shows" icon={CalendarDays}>Shows</Tab>
                 <Tab to="/manage/theaters" icon={Store}>Theaters</Tab>
                 <Tab to="/manage/movies" icon={Film}>Movies</Tab>
+                <Tab to="/manage/sales" icon={ChartColumn}>Sales</Tab>
                 <Tab to="/manage/check-in" icon={ScanLine}>Check in</Tab>
               </>
             ) : (

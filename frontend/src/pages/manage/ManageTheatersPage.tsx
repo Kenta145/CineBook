@@ -51,7 +51,7 @@ function TheaterPanel({ theater }: { theater: Theater }) {
           label="Delete"
           about={theater.name}
           question={`Delete ${theater.name}?`}
-          explanation="Its screens and shows are deleted, along with any tickets customers have for them. Customers are not told."
+          explanation="Its screens and shows are deleted too. Customers with tickets are refunded, and see that you cancelled under My tickets."
           action="Delete theater"
           done="Theater deleted"
           run={async () => {
@@ -74,7 +74,7 @@ function TheaterPanel({ theater }: { theater: Theater }) {
                       label="Delete"
                       about={`screen ${screen.screen_number} at ${theater.name}`}
                       question={`Delete screen ${screen.screen_number}?`}
-                      explanation="Its shows are deleted, along with any tickets customers have for them. Customers are not told."
+                      explanation="Its shows are deleted too. Customers with tickets are refunded, and see that you cancelled under My tickets."
                       action="Delete screen"
                       done="Screen deleted"
                       run={async () => {
