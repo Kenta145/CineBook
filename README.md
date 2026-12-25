@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Status-Active-success?style=for-the-badge" alt="Status" />
-  <img src="https://img.shields.io/badge/Frontend-HTML%20%7C%20CSS%20%7C%20JavaScript-0EA5E9?style=for-the-badge" alt="Frontend" />
+  <img src="https://img.shields.io/badge/Frontend-React%20%7C%20TypeScript-0EA5E9?style=for-the-badge" alt="Frontend" />
   <img src="https://img.shields.io/badge/Backend-Flask%20%7C%20MySQL-F97316?style=for-the-badge" alt="Backend" />
 </p>
 
@@ -17,7 +17,7 @@
 CineBook is a full-stack movie booking platform built for both audience members and theater agencies.
 Users can browse movies by city, view screening details, and book seats, while agencies can manage their theaters, screens, movies, and screenings from a dedicated dashboard.
 
-The project is designed as a clean, local-first web app with a static frontend served by a Flask + MySQL backend.
+The project is designed as a clean, local-first web app with a React frontend served by a Flask + MySQL backend.
 
 ## Highlights
 
@@ -30,7 +30,7 @@ The project is designed as a clean, local-first web app with a static frontend s
 
 ## Tech Stack
 
-- Frontend: HTML, CSS, JavaScript
+- Frontend: React, TypeScript, Vite
 - Backend: Flask, MySQL Connector
 - Auth: Flask sessions, Werkzeug password hashing
 - Database: MySQL
@@ -39,7 +39,9 @@ The project is designed as a clean, local-first web app with a static frontend s
 
 ```text
 .
-├── index.html, styles.css, app.js   the site
+├── frontend/
+│   ├── src/                         the interface: pages, styles, API client
+│   └── e2e/                         browser and accessibility tests
 ├── backend/
 │   ├── app.py                       starts the server
 │   ├── cinebook/                    the API, one file per area
@@ -48,7 +50,6 @@ The project is designed as a clean, local-first web app with a static frontend s
 │   ├── seed_demo.py                 adds demo accounts, movies and shows
 │   ├── seed_tmdb.py                 adds popular movies from TMDB
 │   └── tests/                       backend tests
-├── e2e/                             browser tests
 └── scripts/dev.sh                   one-command setup on Linux
 ```
 
@@ -76,7 +77,7 @@ The project is designed as a clean, local-first web app with a static frontend s
 
 ### Linux, in one command
 
-Needs Python 3.13+ and MariaDB (`sudo apt-get install -y mariadb-server`).
+Needs Python 3.13+, Node.js 22+ and MariaDB (`sudo apt-get install -y mariadb-server`).
 
 ```bash
 scripts/dev.sh run
@@ -94,11 +95,18 @@ python -m venv .venv
 pip install -r backend/requirements.txt
 mysql -u root -p < backend/init_db.sql   # WARNING: deletes existing CineBook data
 python backend/seed_demo.py              # optional demo data
+cd frontend && npm install && npm run build && cd ..
 python backend/app.py
 ```
 
 In PowerShell, load the database with `cmd /c "mysql -u root -p < backend\init_db.sql"`.
 Then open `http://127.0.0.1:5000`.
+
+### Working on the interface
+
+With the server running, `cd frontend && npm run dev` opens a copy on
+`http://localhost:5173` that updates as you edit. Run `npm run build` to
+update the version that the server itself shows.
 
 ### Upgrading an existing database
 
@@ -128,18 +136,20 @@ Set these as environment variables:
 
 ```bash
 scripts/dev.sh test        # backend, on separate test databases
-npm install && npx playwright install chromium
+cd frontend
+npm test                   # interface helpers
+npx playwright install chromium
 npm run test:browser       # needs the site running, with demo data
 ```
 
 ## API Endpoints
 
-Some of the core endpoints exposed by the backend:
+All addresses start with `/api`. Some of the core ones:
 
-- `GET /movies`
+- `GET /movies` (optional `?city_id=`)
 - `GET /movies/<movie_id>` (optional `?city_id=`)
-- `GET /movies/by_city/<city_id>`
 - `GET /cities`
+- `GET /screenings/<screening_id>`
 - `GET /screenings/<screening_id>/seats`
 - `POST /holds`, `DELETE /holds/<screening_id>`
 - `POST /user/register`

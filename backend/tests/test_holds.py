@@ -5,11 +5,16 @@ from test_bookings import book, booked
 
 
 def hold(account, screening_id, *seats):
-    return account.post("/holds", json={"screening_id": screening_id, "seats": list(seats)})
+    return account.post("/api/holds", json={"screening_id": screening_id, "seats": list(seats)})
 
 
 def seats(client, screening_id):
-    return client.get(f"/screenings/{screening_id}/seats").json
+    status = client.get(f"/api/screenings/{screening_id}/seats").json
+    return {name: status[name] for name in ("booked", "held", "yours")}
+
+
+def seconds_left(client, screening_id):
+    return client.get(f"/api/screenings/{screening_id}/seats").json["seconds_left"]
 
 
 def expire(db):
@@ -61,7 +66,7 @@ def test_new_hold_replaces_the_old_one(user, rival, screening_id):
 def test_hold_can_be_released(user, rival, screening_id):
     hold(user, screening_id, "A1")
     hold(rival, screening_id, "A5")
-    assert user.delete(f"/holds/{screening_id}").status_code == 200
+    assert user.delete(f"/api/holds/{screening_id}").status_code == 200
     assert seats(user, screening_id) == {"booked": [], "held": ["A5"], "yours": []}
 
 
@@ -78,11 +83,20 @@ def test_holds_follow_the_booking_rules(user, client, screening_id, db):
 def test_show_with_holds_and_bookings_can_be_deleted(user, agency, screening_id, db):
     book(user, screening_id, "A1")
     hold(user, screening_id, "A2")
-    assert agency.delete(f"/agency/screenings/{screening_id}").status_code == 200
+    assert agency.delete(f"/api/agency/screenings/{screening_id}").status_code == 200
     for table in ("orders", "bookings", "seat_holds"):
         db.execute(f"SELECT COUNT(*) AS n FROM {table}")
         assert db.fetchone()["n"] == 0, table
 
 
 def test_seats_of_an_unknown_show_are_not_found(client):
-    assert client.get("/screenings/999999/seats").status_code == 404
+    assert client.get("/api/screenings/999999/seats").status_code == 404
+
+
+def test_time_left_survives_a_page_refresh(user, rival, screening_id, db):
+    assert seconds_left(user, screening_id) == 0
+    hold(user, screening_id, "A1")
+    assert 290 <= seconds_left(user, screening_id) <= 300
+    assert seconds_left(rival, screening_id) == 0
+    expire(db)
+    assert seconds_left(user, screening_id) == 0

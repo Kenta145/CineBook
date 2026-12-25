@@ -1,6 +1,0 @@
-{
-  "name": "cinebook-browser-tests",
-  "private": true,
-  "scripts": { "test:browser": "node --test e2e/*.test.js" },
-  "devDependencies": { "playwright": "1.63.0" }
-}

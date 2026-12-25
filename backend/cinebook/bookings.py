@@ -73,13 +73,22 @@ def seat_status(screening_id):
         cursor.execute("SELECT seat_number FROM bookings WHERE screening_id = %s", (screening_id,))
         booked = [row["seat_number"] for row in cursor.fetchall()]
         cursor.execute(
-            "SELECT seat_number, user_id FROM seat_holds WHERE screening_id = %s AND expires_at > %s",
+            "SELECT seat_number, user_id, expires_at FROM seat_holds WHERE screening_id = %s AND expires_at > %s",
             (screening_id, clock.now()),
         )
-        held, yours = [], []
+        held, yours, seconds_left = [], [], 0
         for row in cursor.fetchall():
-            (yours if row["user_id"] == session.get("user_id") else held).append(row["seat_number"])
-    return jsonify(booked=seats.in_order(booked), held=seats.in_order(held), yours=seats.in_order(yours))
+            if row["user_id"] == session.get("user_id"):
+                yours.append(row["seat_number"])
+                seconds_left = max(0, int((row["expires_at"] - clock.now()).total_seconds()))
+            else:
+                held.append(row["seat_number"])
+    return jsonify(
+        booked=seats.in_order(booked),
+        held=seats.in_order(held),
+        yours=seats.in_order(yours),
+        seconds_left=seconds_left,
+    )
 
 
 @blueprint.post("/holds")

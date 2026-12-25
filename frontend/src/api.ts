@@ -1,0 +1,114 @@
+import { queryOptions } from "@tanstack/react-query";
+
+export type City = { city_id: number; name: string };
+export type Person = { id: number; name: string };
+export type Session = { user: Person | null; agency: Person | null };
+
+export type Movie = {
+  movie_id: number;
+  title: string;
+  description: string | null;
+  genre: string | null;
+  duration_minutes: number | null;
+  release_date: string | null;
+  poster_url: string | null;
+};
+export type MovieSummary = Movie & { show_dates: string[]; from_price: string };
+
+export type Show = {
+  movie_id: number;
+  screening_id: number;
+  start_time: string;
+  end_time: string;
+  price: string;
+  screen_number: number;
+  capacity: number;
+  theater_id: number;
+  theater_name: string;
+  theater_address: string;
+  city_name: string;
+};
+export type MovieDetails = Movie & { screenings: Show[] };
+export type ShowDetails = Show & { movie_title: string; poster_url: string | null };
+export type SeatStatus = { booked: string[]; held: string[]; yours: string[]; seconds_left: number };
+
+export type Booking = {
+  reference: string;
+  total: string;
+  checked_in_at: string | null;
+  screening_id: number;
+  start_time: string;
+  end_time: string;
+  screen_number: number;
+  movie_title: string;
+  poster_url: string | null;
+  theater_name: string;
+  theater_address: string;
+  seats: string[];
+};
+
+export type Theater = { theater_id: number; name: string; address: string; city_name: string };
+export type Screen = { screen_id: number; screen_number: number; capacity: number };
+export type AgencyShow = {
+  screening_id: number;
+  movie_title: string;
+  screen_number: number;
+  theater_name: string;
+  start_time: string;
+  end_time: string;
+  price: string;
+};
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Could not reach CineBook. Check your connection and try again.");
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError(response.status, result.error ?? "Something went wrong. Try again.");
+  }
+  return result as T;
+}
+
+export const get = <T>(path: string) => send<T>("GET", path);
+export const post = <T = unknown>(path: string, body: unknown = {}) => send<T>("POST", path, body);
+export const remove = (path: string) => send<unknown>("DELETE", path);
+
+const query = <T>(path: string, ...key: (string | number)[]) =>
+  queryOptions({ queryKey: key, queryFn: () => get<T>(path) });
+
+const inCity = (cityId: string) => (cityId ? `?city_id=${encodeURIComponent(cityId)}` : "");
+
+export const queries = {
+  session: () => query<Session>("/session", "session"),
+  cities: () => query<City[]>("/cities", "cities"),
+  movies: (cityId: string) => query<MovieSummary[]>(`/movies${inCity(cityId)}`, "movies", cityId),
+  movie: (id: string, cityId: string) =>
+    query<MovieDetails>(`/movies/${encodeURIComponent(id)}${inCity(cityId)}`, "movie", id, cityId),
+  show: (id: string) => query<ShowDetails>(`/screenings/${encodeURIComponent(id)}`, "show", id),
+  seats: (id: string) => query<SeatStatus>(`/screenings/${encodeURIComponent(id)}/seats`, "seats", id),
+  bookings: () => query<Booking[]>("/user/bookings", "bookings"),
+  booking: (reference: string) =>
+    query<Booking>(`/bookings/${encodeURIComponent(reference)}`, "bookings", reference),
+  theaters: () => query<Theater[]>("/agency/theaters", "agency", "theaters"),
+  screens: (theaterId: string | number) =>
+    query<Screen[]>(`/agency/theaters/${theaterId}/screens`, "agency", "screens", String(theaterId)),
+  agencyMovies: () => query<Movie[]>("/agency/movies", "agency", "movies"),
+  agencyShows: () => query<AgencyShow[]>("/agency/screenings", "agency", "shows"),
+};

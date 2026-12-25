@@ -3,7 +3,7 @@ from datetime import date
 from flask import Flask
 from flask.json.provider import DefaultJSONProvider
 
-from . import agency, auth, bookings, config, db, errors, public
+from . import agency, auth, bookings, config, db, errors, public, site
 
 
 class JSONProvider(DefaultJSONProvider):
@@ -23,5 +23,6 @@ def create_app():
     db.init_app(app)
     errors.init_app(app)
     for module in (public, auth, bookings, agency):
-        app.register_blueprint(module.blueprint)
+        app.register_blueprint(module.blueprint, url_prefix="/api" + (module.blueprint.url_prefix or ""))
+    app.register_blueprint(site.blueprint)
     return app

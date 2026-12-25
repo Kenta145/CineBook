@@ -86,12 +86,12 @@ class Account:
         self.email = f"{name.lower().replace(' ', '')}@example.com"
         name_field = "username" if kind == "user" else "name"
         created = self.http.post(
-            f"/{kind}/register",
+            f"/api/{kind}/register",
             json={name_field: name, "email": self.email, "password": PASSWORD},
         )
         assert created.status_code == 201, created.text
         logged_in = self.http.post(
-            f"/{kind}/login", json={"email_or_username": self.email, "password": PASSWORD}
+            f"/api/{kind}/login", json={"email_or_username": self.email, "password": PASSWORD}
         )
         assert logged_in.status_code == 200, logged_in.text
 
@@ -120,14 +120,14 @@ class Venue:
         self.agency = agency
         self.movie_id = self.add_movie("Monsoon", duration_minutes=130)
         self.theater_id = agency.post(
-            "/agency/theaters", json={"name": "Galaxy Bandra", "address": "Hill Road", "city_id": 1}
+            "/api/agency/theaters", json={"name": "Galaxy Bandra", "address": "Hill Road", "city_id": 1}
         ).json["theater_id"]
         self.screen_id = agency.post(
-            f"/agency/theaters/{self.theater_id}/screens", json={"screen_number": 1, "capacity": capacity}
+            f"/api/agency/theaters/{self.theater_id}/screens", json={"screen_number": 1, "capacity": capacity}
         ).json["screen_id"]
 
     def add_movie(self, title, **fields):
-        return self.agency.post("/agency/movies", json={"title": title, **fields}).json["movie_id"]
+        return self.agency.post("/api/agency/movies", json={"title": title, **fields}).json["movie_id"]
 
     def schedule(self, start=None, **fields):
         body = {
@@ -139,7 +139,7 @@ class Venue:
             "price": "250.00",
             **fields,
         }
-        return self.agency.post("/agency/screenings", json=body)
+        return self.agency.post("/api/agency/screenings", json=body)
 
 
 @pytest.fixture

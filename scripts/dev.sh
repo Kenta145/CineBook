@@ -2,7 +2,7 @@
 # One-command local setup. Keeps its own database in .dev/, away from any
 # MySQL already on the machine.
 #
-#   scripts/dev.sh setup   install Python packages, create the database, add demo data
+#   scripts/dev.sh setup   install packages, build the interface, create the database, add demo data
 #   scripts/dev.sh run     setup, then serve the site on http://127.0.0.1:5000
 #   scripts/dev.sh test    run the backend tests on a separate test database
 #   scripts/dev.sh reset   throw away the dev database and rebuild the demo data
@@ -23,6 +23,15 @@ root_sql() { env -u MYSQL_HOST mariadb --no-defaults -uroot -S "$SOCKET" "$@"; }
 packages() {
   [ -x "$PY" ] || python3 -m venv .venv
   "$PY" -m pip install -q --disable-pip-version-check -r backend/requirements-dev.txt
+}
+
+interface() {
+  # Packages are only reinstalled when the lock file changes.
+  cmp -s frontend/package-lock.json frontend/node_modules/.installed-lock || {
+    (cd frontend && npm ci --no-audit --no-fund --loglevel=error)
+    cp frontend/package-lock.json frontend/node_modules/.installed-lock
+  }
+  (cd frontend && npm run -s build -- --logLevel warn)
 }
 
 database() {
@@ -57,8 +66,8 @@ demo_data() {
 }
 
 case "${1:-run}" in
-  setup) packages; database; demo_data ;;
-  run)   packages; database; demo_data; FLASK_DEBUG="${FLASK_DEBUG:-1}" exec "$PY" backend/app.py ;;
+  setup) packages; interface; database; demo_data ;;
+  run)   packages; interface; database; demo_data; FLASK_DEBUG="${FLASK_DEBUG:-1}" exec "$PY" backend/app.py ;;
   test)  packages; database; shift; exec "$PY" -m pytest backend/tests "$@" ;;
   reset) packages; database; root_sql -e 'DROP DATABASE IF EXISTS cinema1'; demo_data ;;
   stop)  stop_database ;;

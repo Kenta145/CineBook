@@ -6,7 +6,7 @@ from test_bookings import book
 
 
 def check_in(account, reference):
-    return account.post("/agency/check-in", json={"reference": reference})
+    return account.post("/api/agency/check-in", json={"reference": reference})
 
 
 def move_show(db, screening_id, minutes):
@@ -51,7 +51,7 @@ def test_ticket_for_another_time_is_not_accepted(agency, ticket, screening_id, d
 
 def test_used_ticket_cannot_be_cancelled(user, agency, ticket):
     check_in(agency, ticket)
-    assert user.delete(f"/bookings/{ticket}").status_code == 409
+    assert user.delete(f"/api/bookings/{ticket}").status_code == 409
 
 
 def test_made_up_reference_is_not_accepted(agency, client, ticket):

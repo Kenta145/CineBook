@@ -1,6 +1,7 @@
 import logging
 import os
 import secrets
+from pathlib import Path
 
 PUBLISHED_KEY = "your_secret_key"  # was the default in this public repository
 
@@ -24,6 +25,7 @@ def load():
         secret_key = secrets.token_hex(32)
 
     return {
+        "SITE_FOLDER": Path(__file__).resolve().parents[2] / "frontend" / "dist",
         "SECRET_KEY": secret_key,
         "SESSION_COOKIE_HTTPONLY": True,
         "SESSION_COOKIE_SAMESITE": "Lax",
