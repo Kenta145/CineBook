@@ -51,6 +51,15 @@ async function findShow(page, matches = () => true) {
   }
 }
 
+/** Opens a show's seat map with nothing held from an earlier test or run. */
+async function openSeats(page, matches) {
+  const show = await findShow(page, matches);
+  await page.evaluate((id) => fetch(`/api/holds/${id}`, { method: "DELETE" }), show.screening_id);
+  await page.goto(`${SITE}/shows/${show.screening_id}`);
+  await page.locator(".seat-map .seat:enabled").first().waitFor();
+  return show;
+}
+
 describe("booking", () => {
   test("on a phone: browse, log in midway, book, open the ticket, cancel", async () => {
     const page = await open("/", { phone: true, timezoneId: "America/New_York" });
@@ -114,8 +123,7 @@ describe("booking", () => {
 
   test("every seat on the map can be clicked, and there are as many as the screen has", async () => {
     const page = await open("/", { as: "user" });
-    const show = await findShow(page, (s) => s.capacity === 45);
-    await page.goto(`${SITE}/shows/${show.screening_id}`);
+    await openSeats(page, (s) => s.capacity === 45);
     const seats = page.locator(".seat-map .seat");
     await seats.first().waitFor();
     assert.equal(await seats.count(), 45);
@@ -128,8 +136,7 @@ describe("booking", () => {
 
   test("the keyboard is enough to choose seats", async () => {
     const page = await open("/", { as: "user" });
-    const show = await findShow(page);
-    await page.goto(`${SITE}/shows/${show.screening_id}`);
+    await openSeats(page);
     const seat = page.locator(".seat-map .seat:enabled").first();
     await seat.focus();
     await page.keyboard.press("Space");
@@ -140,8 +147,7 @@ describe("booking", () => {
 
   test("more than ten seats are refused with a reason", async () => {
     const page = await open("/", { as: "user" });
-    const show = await findShow(page);
-    await page.goto(`${SITE}/shows/${show.screening_id}`);
+    await openSeats(page);
     const seats = page.locator(".seat-map .seat:enabled");
     await seats.first().waitFor();
     for (let index = 0; index < 11; index++) await seats.nth(index).click();
@@ -151,15 +157,13 @@ describe("booking", () => {
 
   test("checkout explains when the seats are no longer held", async () => {
     const page = await open("/", { as: "user" });
-    const show = await findShow(page);
     await page.clock.install();
-    await page.goto(`${SITE}/shows/${show.screening_id}`);
+    await openSeats(page);
     await page.locator(".seat-map .seat:enabled").last().click();
     await page.getByRole("button", { name: "Hold seats" }).click();
     await page.getByRole("timer").waitFor();
     await page.clock.runFor(301_000);
     await page.getByRole("heading", { name: "Your seats are no longer held" }).waitFor();
-    await page.evaluate((id) => fetch(`/api/holds/${id}`, { method: "DELETE" }), show.screening_id);
   });
 });
 
@@ -313,8 +317,7 @@ describe("accessibility and phone layout", () => {
     });
 
   const seatMap = async (page) => {
-    const show = await findShow(page);
-    await page.goto(`${SITE}/shows/${show.screening_id}`);
+    await openSeats(page);
     await page.locator(".seat-map .seat:enabled").first().click();
   };
   check("movies", "/");
