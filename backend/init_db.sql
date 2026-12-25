@@ -9,6 +9,8 @@ USE cinema1;
 -- Drop tables if they exist to ensure a clean slate
 DROP TABLE IF EXISTS schema_version;
 DROP TABLE IF EXISTS payments;
+DROP TABLE IF EXISTS discounts;
+DROP TABLE IF EXISTS admins;
 DROP TABLE IF EXISTS seat_holds;
 DROP TABLE IF EXISTS bookings;
 DROP TABLE IF EXISTS orders;
@@ -26,7 +28,15 @@ CREATE TABLE users (
     user_id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(255) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
-    email VARCHAR(255) UNIQUE
+    email VARCHAR(255) UNIQUE,
+    blocked_at DATETIME NULL -- by an admin, so they cannot log in
+);
+
+-- Admins look after the whole site. Only backend/create_admin.py adds them.
+CREATE TABLE admins (
+    admin_id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL
 );
 
 -- Create the cities table
@@ -53,7 +63,8 @@ CREATE TABLE agencies (
     agency_id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL
+    password VARCHAR(255) NOT NULL,
+    blocked_at DATETIME NULL -- by an admin: no login, and their shows are off sale
 );
 
 -- Create the theaters table
@@ -129,6 +140,7 @@ CREATE TABLE orders (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     checked_in_at DATETIME NULL, -- when the ticket was used at the door
     rescheduled_from DATETIME NULL, -- the time it was bought for, if the show has moved since
+    discount DECIMAL(12, 2) NOT NULL DEFAULT 0, -- already taken off the total
     FOREIGN KEY (user_id) REFERENCES users(user_id),
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE CASCADE
 );
@@ -161,6 +173,19 @@ CREATE TABLE seat_holds (
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE CASCADE
 );
 
+-- Codes that make a booking cheaper
+CREATE TABLE discounts (
+    discount_id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(20) NOT NULL UNIQUE,
+    percent INT NULL, -- either this
+    amount DECIMAL(10, 2) NULL, -- or this, in rupees
+    starts_on DATE NULL,
+    ends_on DATE NULL, -- the last day it works
+    max_uses INT NULL, -- by all customers together. Each customer can use a code once.
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME NOT NULL
+);
+
 -- Kept after a booking or show is deleted, so customers can still see their refunds
 CREATE TABLE payments (
     payment_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -169,7 +194,10 @@ CREATE TABLE payments (
     screening_id INT NULL,
     order_id INT NULL, -- set once the payment has become a booking
     status VARCHAR(20) NOT NULL DEFAULT 'pending', -- pending, paid, declined or refunded
-    amount DECIMAL(12, 2) NOT NULL, -- rupees
+    amount DECIMAL(12, 2) NOT NULL, -- rupees, after the discount
+    discount_id INT NULL,
+    discount_code VARCHAR(20) NULL,
+    discount DECIMAL(12, 2) NOT NULL DEFAULT 0,
     seats VARCHAR(1000) NOT NULL, -- like A1,A2
     seat_details TEXT NULL, -- the type and price of each seat when the payment started, as JSON
     movie_title VARCHAR(255) NOT NULL,
@@ -180,9 +208,10 @@ CREATE TABLE payments (
     refund_reason VARCHAR(20) NULL, -- customer, theater or seats
     FOREIGN KEY (user_id) REFERENCES users(user_id),
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE SET NULL,
-    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE SET NULL
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE SET NULL,
+    FOREIGN KEY (discount_id) REFERENCES discounts(discount_id)
 );
 
 -- Lets backend/migrate.py know what an existing database still needs
 CREATE TABLE schema_version (version INT NOT NULL);
-INSERT INTO schema_version (version) VALUES (6);
+INSERT INTO schema_version (version) VALUES (7);

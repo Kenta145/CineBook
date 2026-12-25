@@ -58,6 +58,9 @@ export function TicketPage() {
                   <p className="text-right">
                     <span className="block text-sm text-muted-foreground print:text-black">Total paid</span>
                     <strong className="text-xl">{rupees(ticket.total)}</strong>
+                    {Number(ticket.discount) > 0 && (
+                      <span className="block text-sm text-muted-foreground print:text-black">after {rupees(ticket.discount)} off</span>
+                    )}
                   </p>
                 </div>
               </div>

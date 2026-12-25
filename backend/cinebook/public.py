@@ -18,6 +18,9 @@ SHOWS = """
     JOIN cities c ON t.city_id = c.city_id
 """
 
+# Agencies that an admin has blocked cannot sell. t is the theater.
+ON_SALE = "t.agency_id NOT IN (SELECT agency_id FROM agencies WHERE blocked_at IS NOT NULL)"
+
 SEATS_LEFT = """s.capacity
     - (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id)
     - (SELECT COUNT(*) FROM seat_holds h WHERE h.screening_id = scr.screening_id AND h.expires_at > %s)"""
@@ -48,7 +51,7 @@ def cities():
 def movies():
     """Movies with upcoming shows, optionally in one city."""
     city_id = request.args.get("city_id", type=int)
-    condition, values = "scr.start_time > %s", [clock.now()]
+    condition, values = f"scr.start_time > %s AND {ON_SALE}", [clock.now()]
     if city_id:
         condition += " AND t.city_id = %s"
         values.append(city_id)
@@ -109,7 +112,8 @@ def coming_soon():
         cursor.execute(
             f"""SELECT * FROM movies m
                 WHERE m.release_date > %s
-                  AND EXISTS (SELECT 1 FROM agency_movies am WHERE am.movie_id = m.movie_id {in_city})
+                  AND EXISTS (SELECT 1 FROM agency_movies am JOIN agencies a ON am.agency_id = a.agency_id
+                              WHERE am.movie_id = m.movie_id AND a.blocked_at IS NULL {in_city})
                   AND NOT EXISTS (SELECT 1 FROM screenings scr
                                   WHERE scr.movie_id = m.movie_id AND scr.start_time > %s)
                 ORDER BY m.release_date, m.title""",
@@ -128,7 +132,7 @@ def movie_details(movie_id):
             raise ApiError(404, "Movie not found")
         query = SHOWS.replace("s.capacity,", f"s.capacity, {SEATS_LEFT} AS seats_left,")
         query = query.replace("scr.price,", f"scr.price, {seats.CHEAPEST} AS from_price,", 1)
-        query += " WHERE scr.start_time > %s AND scr.movie_id = %s"
+        query += f" WHERE scr.start_time > %s AND {ON_SALE} AND scr.movie_id = %s"
         values = [clock.now(), clock.now(), movie_id]
         if city_id:
             query += " AND t.city_id = %s"
@@ -142,7 +146,7 @@ def movie_details(movie_id):
 def theaters():
     """Theaters with upcoming shows, and their movies, the soonest first."""
     city_id = request.args.get("city_id", type=int)
-    condition, values = "scr.start_time > %s", [clock.now()]
+    condition, values = f"scr.start_time > %s AND {ON_SALE}", [clock.now()]
     if city_id:
         condition += " AND t.city_id = %s"
         values.append(city_id)

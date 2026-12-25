@@ -52,7 +52,7 @@ export function rupees(amount: string | number): string {
 export const countdown = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+export const plural = (count: number, word: string, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 
 /** "3D, Tamil": how a show is shown. */
 export const version = ({ format, language }: { format: string; language: string | null }) =>

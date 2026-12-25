@@ -44,8 +44,18 @@ def claim(cursor, screening_id, chosen):
     if show["start_time"] <= clock.now():
         raise ApiError(409, "This show has already started.")
 
-    cursor.execute("SELECT capacity, row_categories FROM screens WHERE screen_id = %s", (show["screen_id"],))
-    all_seats = seats.priced(show | cursor.fetchone())
+    cursor.execute(
+        """SELECT s.capacity, s.row_categories, a.blocked_at
+           FROM screens s
+           JOIN theaters t ON s.theater_id = t.theater_id
+           JOIN agencies a ON t.agency_id = a.agency_id
+           WHERE s.screen_id = %s""",
+        (show["screen_id"],),
+    )
+    screen = cursor.fetchone()
+    if screen["blocked_at"]:
+        raise ApiError(409, "This theater is not selling tickets at the moment.")
+    all_seats = seats.priced(show | screen)
     unknown = set(chosen) - set(all_seats)
     if unknown:
         raise ApiError(400, f"No such seat on this screen: {', '.join(seats.in_order(unknown))}")

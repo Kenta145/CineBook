@@ -44,3 +44,10 @@ export const NewTime = ({ booking }: { booking: Booking }) =>
       </span>
     </p>
   );
+
+export const DiscountLine = ({ amount, code }: { amount: string; code?: string | null }) => (
+  <p className="flex justify-between gap-4 text-sm font-medium text-green-700 dark:text-green-400 print:text-black">
+    <span>Discount{code && ` (${code})`}</span>
+    <span>−{rupees(amount)}</span>
+  </p>
+);

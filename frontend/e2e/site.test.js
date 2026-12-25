@@ -8,16 +8,16 @@ import { chromium, devices } from "playwright";
 const SITE = process.env.SITE_URL || "http://127.0.0.1:5000";
 const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 const PHONE = devices["iPhone SE (3rd gen)"] ?? devices["iPhone SE"];
-const EMAILS = { user: "user@example.com", agency: "agency@example.com" };
+const EMAILS = { user: "user@example.com", agency: "agency@example.com", admin: "admin@example.com" };
 const sessions = {};
 let browser;
 
 before(async () => {
   browser = await chromium.launch();
   // Log in once per account: the site limits login attempts.
-  for (const kind of ["user", "agency"]) {
-    const page = await open("/login" + (kind === "agency" ? "?as=agency" : ""));
-    await page.getByLabel(/^Email or/).fill(EMAILS[kind]);
+  for (const kind of ["user", "agency", "admin"]) {
+    const page = await open("/login" + (kind === "user" ? "" : `?as=${kind}`));
+    await page.getByLabel(/^Email/).fill(EMAILS[kind]);
     await page.getByLabel("Password", { exact: true }).fill("demo-password");
     await page.getByRole("button", { name: "Log in" }).click();
     await page.getByRole("button", { name: "Account" }).waitFor();
@@ -510,6 +510,83 @@ test("pages that need a login ask for it, and unknown addresses are explained", 
   await page.getByRole("heading", { name: "There is nothing at this address" }).waitFor();
 });
 
+describe("admin", () => {
+  const send = (page, method, path, body) =>
+    page.evaluate(
+      async ([method, path, body]) => {
+        const headers = { "Content-Type": "application/json" };
+        return (await fetch(`/api${path}`, { method, headers, body: JSON.stringify(body) })).status;
+      },
+      [method, path, body],
+    );
+
+  test("a code made by the admin lowers the price, and is counted", async () => {
+    const page = await open("/admin/discounts", { as: "admin" });
+    const code = `TEST${Date.now() % 1e9}`;
+    await page.getByRole("button", { name: "Add discount" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Code").fill(code.toLowerCase());
+    await dialog.getByLabel("Percent off").fill("20");
+    await dialog.getByLabel("Total uses").fill("1");
+    await dialog.getByRole("button", { name: "Add discount" }).click();
+    await dialog.waitFor({ state: "detached" });
+
+    const customer = await open("/", { as: "user" });
+    await openSeats(customer, (s) => s.capacity === 60);
+    await customer.getByRole("button", { name: /^Row A, seat \d+$/ }).first().click();
+    await customer.getByRole("button", { name: "Proceed to payment" }).click();
+    await customer.getByLabel("Discount code").fill("NOSUCHCODE");
+    await customer.getByRole("button", { name: "Apply" }).click();
+    await customer.getByRole("alert").getByText("does not exist").waitFor();
+    await customer.getByLabel("Discount code").fill(code);
+    await customer.getByRole("button", { name: "Apply" }).click();
+    await customer.getByText(`${code} takes ₹50 off`).waitFor();
+    await customer.getByRole("button", { name: "Pay ₹200" }).click();
+    await customer.getByRole("heading", { name: "Pay ₹200" }).waitFor();
+    await customer.getByRole("button", { name: "Approve payment" }).click();
+    await customer.locator("[data-testid=ticket]").getByText("after ₹50 off").waitFor();
+
+    await page.reload();
+    const card = page.locator("[data-testid=discount]", { hasText: code });
+    await card.getByText("Used 1 of 1 time, ₹50 given").waitFor();
+    await card.getByText("Used up").waitFor();
+    await card.getByRole("button", { name: `Turn off ${code}` }).click();
+    await card.getByText("Off", { exact: true }).waitFor();
+    assert.deepEqual([...page.problems, ...customer.problems], []);
+  });
+
+  test("blocking logs someone out at once, and can be undone", async () => {
+    const visitor = await open("/");
+    const name = `visitor${Date.now()}`;
+    const account = { username: name, email: `${name}@example.com`, password: "long-enough" };
+    await send(visitor, "POST", "/user/register", account);
+    assert.equal(await send(visitor, "POST", "/user/login", { email_or_username: name, password: account.password }), 200);
+
+    const page = await open("/admin/users", { as: "admin" });
+    await page.getByLabel("Name or email").fill(name);
+    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByText("1 user matching").waitFor();
+    await page.getByRole("button", { name: `Block ${name}`, exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Block", exact: true }).click();
+    await page.getByText("Blocked", { exact: true }).waitFor();
+    await visitor.goto(`${SITE}/tickets`);
+    await visitor.getByRole("heading", { name: "Welcome back" }).waitFor();
+    await page.getByRole("button", { name: `Unblock ${name}` }).click();
+    await page.getByRole("button", { name: `Block ${name}`, exact: true }).waitFor();
+    assert.deepEqual(page.problems, []);
+  });
+
+  test("the report covers all agencies, and others cannot open it", async () => {
+    const page = await open("/admin", { as: "admin" });
+    await page.getByRole("heading", { name: "Sales by agency" }).waitFor();
+    await page.getByRole("row", { name: /^Galaxy Cinemas/ }).waitFor();
+    const agency = await open("/admin", { as: "agency" });
+    await agency.waitForURL("**/login?as=admin**");
+    await agency.getByRole("heading", { name: "Admin login" }).waitFor();
+    assert.equal(await agency.getByRole("link", { name: "Create an account" }).count(), 0);
+  });
+});
+
 describe("accessibility and phone layout", () => {
   test("very long names wrap instead of stretching the page", async () => {
     const long = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft";
@@ -591,6 +668,15 @@ describe("accessibility and phone layout", () => {
     await page.getByRole("button", { name: /^Edit screen/ }).first().click();
     await page.getByRole("button", { name: "Save screen" }).waitFor();
   });
+  check("admin report", "/admin", { as: "admin" }, (page) => page.getByRole("heading", { name: "Sales by agency" }).waitFor());
+  check("admin users", "/admin/users", { as: "admin" }, (page) => page.locator("[data-testid=account]").first().waitFor());
+  check("admin agencies", "/admin/agencies", { as: "admin" }, (page) => page.locator("[data-testid=account]").first().waitFor());
+  check("admin discounts", "/admin/discounts", { as: "admin" }, (page) => page.locator("[data-testid=discount]").first().waitFor());
+  check("add discount dialog", "/admin/discounts", { as: "admin" }, async (page) => {
+    await page.getByRole("button", { name: "Add discount" }).click();
+    await page.getByLabel("Percent off").waitFor();
+  });
+  check("admin login", "/login?as=admin");
   check("edit show dialog", "/manage/shows", { as: "agency" }, async (page) => {
     await page.locator("[data-testid=show]").getByRole("button", { name: /^Edit/ }).first().click();
     await page.getByRole("button", { name: "Save changes" }).waitFor();

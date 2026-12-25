@@ -10,18 +10,19 @@ import json
 
 from flask import Blueprint, jsonify, session
 
-from . import clock, seats, tickets
+from . import clock, discounts, tickets
 from .auth import login_required
 from .bookings import claim
 from .db import transaction
 from .errors import ApiError
-from .validation import integer, json_body
+from .validation import integer, json_body, text
 
 blueprint = Blueprint("payments", __name__)
 
 
 def describe(payment):
-    fields = ("reference", "screening_id", "status", "amount", "movie_title", "theater_name", "start_time")
+    fields = ("reference", "screening_id", "status", "amount", "movie_title", "theater_name", "start_time", "discount",
+              "discount_code")
     return {**{name: payment[name] for name in fields}, "seats": payment["seats"].split(",")}
 
 
@@ -39,43 +40,52 @@ def find(cursor, reference, lock=False):
 @blueprint.post("/payments")
 @login_required("user")
 def start_payment():
-    screening_id = integer(json_body(), "screening_id", "Showtime")
+    data = json_body()
+    screening_id = integer(data, "screening_id", "Showtime")
+    code = text(data, "code", "Code", max_length=20, required=False)
     reference = tickets.new_reference("PY")
     with transaction() as cursor:
-        cursor.execute(
-            "SELECT seat_number FROM seat_holds WHERE screening_id = %s AND user_id = %s AND expires_at > %s",
-            (screening_id, session["user_id"], clock.now()),
-        )
-        held = seats.in_order(row["seat_number"] for row in cursor.fetchall())
-        if not held:
-            raise ApiError(409, "Your seats are no longer held. Please choose them again.")
-        cursor.execute(
-            """SELECT scr.price, scr.premium_price, scr.recliner_price, s.capacity, s.row_categories
-               FROM screenings scr JOIN screens s ON scr.screen_id = s.screen_id WHERE scr.screening_id = %s""",
-            (screening_id,),
-        )
-        all_seats = seats.priced(cursor.fetchone())
+        # The show is locked before the code and payments, the order used everywhere.
+        cursor.execute("SELECT 1 FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,))
+        cursor.fetchall()
+        discount = discounts.lock(cursor, code) if code else None
         # Kept with the payment, so the customer gets exactly what they were shown.
-        details = [all_seats[seat] for seat in held]
+        details = discounts.held_seats(cursor, screening_id)
+        total = sum(detail["price"] for detail in details)
+        off = 0
+        if discount:
+            discounts.require_usable(cursor, discount)
+            off = discounts.amount_off(discount, total)
+            # Only the newest payment counts, so a code cannot be used twice at once.
+            cursor.execute(
+                "UPDATE payments SET status = 'declined' WHERE status = 'pending' AND user_id = %s AND discount_id = %s",
+                (session["user_id"], discount["discount_id"]),
+            )
         cursor.execute(
-            """INSERT INTO payments (reference, user_id, screening_id, amount, seats, seat_details, movie_title,
-                                     theater_name, start_time, created_at)
-               SELECT %s, %s, scr.screening_id, %s, %s, %s, m.title, t.name, scr.start_time, %s
+            """INSERT INTO payments (reference, user_id, screening_id, amount, discount_id, discount_code, discount,
+                                     seats, seat_details, movie_title, theater_name, start_time, created_at)
+               SELECT %s, %s, scr.screening_id, %s, %s, %s, %s, %s, %s, m.title, t.name, scr.start_time, %s
                FROM screenings scr
                JOIN movies m ON scr.movie_id = m.movie_id
                JOIN screens s ON scr.screen_id = s.screen_id
                JOIN theaters t ON s.theater_id = t.theater_id
-               WHERE scr.screening_id = %s""",
+               JOIN agencies a ON t.agency_id = a.agency_id
+               WHERE scr.screening_id = %s AND a.blocked_at IS NULL""",
             (
                 reference,
                 session["user_id"],
-                sum(detail["price"] for detail in details),
-                ",".join(held),
+                total - off,
+                discount and discount["discount_id"],
+                discount and discount["code"],
+                off,
+                ",".join(detail["seat"] for detail in details),
                 json.dumps(details, default=str),
                 clock.now(),
                 screening_id,
             ),
         )
+        if not cursor.rowcount:
+            raise ApiError(409, "This theater is not selling tickets at the moment.")
         payment = find(cursor, reference)
     return jsonify(describe(payment)), 201
 
@@ -117,6 +127,11 @@ def simulate(reference):
             )
             return jsonify(error="The payment was declined. Nothing was charged."), 402
 
+        if payment["discount_id"] and payment["created_at"] <= clock.now() - discounts.PAYING_TIME:
+            # Someone else may have had the last use of the code by now.
+            cursor.execute("UPDATE payments SET status = 'declined' WHERE payment_id = %s", (payment["payment_id"],))
+            return jsonify(error="This payment has expired. Nothing was charged. Please start again."), 409
+
         chosen = payment["seats"].split(",")
         try:
             current = claim(cursor, payment["screening_id"], chosen)
@@ -131,7 +146,7 @@ def simulate(reference):
 
         # Payments started before seat types existed have no details of their own.
         details = json.loads(payment["seat_details"]) if payment["seat_details"] else current
-        booking = tickets.create(cursor, session["user_id"], payment["screening_id"], details, payment["amount"])
+        booking = tickets.create(cursor, session["user_id"], payment["screening_id"], details, payment["amount"], payment["discount"])
         cursor.execute(
             """UPDATE payments SET status = 'paid', order_id = (SELECT order_id FROM orders WHERE reference = %s)
                WHERE payment_id = %s""",

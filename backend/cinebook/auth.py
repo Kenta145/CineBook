@@ -48,12 +48,31 @@ def limit_attempts(view):
     return limited
 
 
+# For each kind of account: how to say it, and a query for one that may use the site.
+ACCOUNTS = {
+    "user": ("a user", "SELECT user_id AS id, username AS name FROM users WHERE user_id = %s AND blocked_at IS NULL"),
+    "agency": (
+        "an agency", "SELECT agency_id AS id, name FROM agencies WHERE agency_id = %s AND blocked_at IS NULL"
+    ),
+    "admin": ("an admin", "SELECT admin_id AS id, email AS name FROM admins WHERE admin_id = %s"),
+}
+
+
+def logged_in(kind):
+    """The account of this kind that is logged in. Asked every time, so that blocking works at once."""
+    if f"{kind}_id" not in session:
+        return None
+    with transaction() as cursor:
+        cursor.execute(ACCOUNTS[kind][1], (session[f"{kind}_id"],))
+        return cursor.fetchone()
+
+
 def login_required(kind):
     def decorate(view):
         @wraps(view)
         def guarded(*args, **kwargs):
-            if f"{kind}_id" not in session:
-                raise ApiError(401, f"Please log in as {'a user' if kind == 'user' else 'an agency'}.")
+            if not logged_in(kind):
+                raise ApiError(401, f"Please log in as {ACCOUNTS[kind][0]}.")
             return view(*args, **kwargs)
 
         return guarded
@@ -101,6 +120,8 @@ def find_account(query):
     # Agency names are not unique, so more than one account can match.
     for account in accounts:
         if check_password_hash(account["password"], password):
+            if account.get("blocked_at"):
+                raise ApiError(403, "This account is blocked. Please contact CineBook.")
             session.clear()
             return account
     raise ApiError(401, "Invalid email/username or password")
@@ -121,7 +142,7 @@ def user_register():
 @limit_attempts
 def user_login():
     user = find_account(
-        """SELECT user_id, username, password FROM users
+        """SELECT user_id, username, password, blocked_at FROM users
            WHERE email = %(who)s OR username = %(who)s
            ORDER BY email = %(who)s DESC LIMIT 5"""
     )
@@ -144,12 +165,20 @@ def agency_register():
 @limit_attempts
 def agency_login():
     agency = find_account(
-        """SELECT agency_id, name, password FROM agencies
+        """SELECT agency_id, name, password, blocked_at FROM agencies
            WHERE email = %(who)s OR name = %(who)s
            ORDER BY email = %(who)s DESC, agency_id LIMIT 5"""
     )
     session["agency_id"] = agency["agency_id"]
     return jsonify(message="Login successful!", agency_id=agency["agency_id"], agency_name=agency["name"])
+
+
+@blueprint.post("/admin/login")
+@limit_attempts
+def admin_login():
+    admin = find_account("SELECT admin_id, email, password FROM admins WHERE email = %(who)s")
+    session["admin_id"] = admin["admin_id"]
+    return jsonify(message="Login successful!")
 
 
 @blueprint.post("/logout")
@@ -161,17 +190,7 @@ def logout():
 @blueprint.get("/session")
 def current_session():
     """Who is logged in. The page asks this on load instead of remembering it."""
-    user = agency = None
-    if "user_id" in session or "agency_id" in session:
-        with transaction() as cursor:
-            cursor.execute(
-                "SELECT user_id AS id, username AS name FROM users WHERE user_id = %s", (session.get("user_id"),)
-            )
-            user = cursor.fetchone()
-            cursor.execute(
-                "SELECT agency_id AS id, name FROM agencies WHERE agency_id = %s", (session.get("agency_id"),)
-            )
-            agency = cursor.fetchone()
-        if not user and not agency:
-            session.clear()
-    return jsonify(user=user, agency=agency)
+    found = {kind: logged_in(kind) for kind in ACCOUNTS}
+    if not any(found.values()):
+        session.clear()
+    return jsonify(found)

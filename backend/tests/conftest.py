@@ -22,7 +22,7 @@ sys.path.insert(0, str(BACKEND))
 
 from app import app as flask_app  # noqa: E402
 
-TABLES = ["payments", "seat_holds", "bookings", "orders", "screenings", "agency_movies", "screens", "movies", "theaters", "agencies", "users"]
+TABLES = ["payments", "discounts", "admins", "seat_holds", "bookings", "orders", "screenings", "agency_movies", "screens", "movies", "theaters", "agencies", "users"]
 PASSWORD = "correct-horse"
 
 
@@ -107,6 +107,18 @@ def user(app):
 @pytest.fixture
 def agency(app):
     return Account(app, "agency", "Galaxy Cinemas")
+
+
+@pytest.fixture
+def admin(app):
+    from create_admin import save
+
+    with app.app_context():
+        save("owner@example.com", PASSWORD)
+    http = app.test_client()
+    body = {"email_or_username": "owner@example.com", "password": PASSWORD}
+    assert http.post("/api/admin/login", json=body).status_code == 200
+    return http
 
 
 def at(days=1, hour=18):

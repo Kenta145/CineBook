@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BadgePercent,
   Building2,
   CalendarDays,
   ChartColumn,
@@ -9,13 +10,15 @@ import {
   LogOut,
   type LucideIcon,
   ScanLine,
+  ShieldCheck,
   Store,
   Ticket,
   User,
+  Users,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { post, queries, type Session } from "./api";
+import { type AccountKind, post, queries, type Session } from "./api";
 import { CityButton } from "./city";
 import { cn } from "./cn";
 import { Button } from "./components/button";
@@ -40,7 +43,11 @@ import { TicketsPage } from "./pages/TicketsPage";
 import { ThemeToggle } from "./theme";
 import { Loaded, PageTitle, useAnnounce } from "./ui";
 
-// Customers never need these, so they are only loaded for agencies.
+// Customers never need these, so they are only loaded for agencies and admins.
+const AdminReportPage = lazy(() => import("./pages/admin/AdminReportPage").then((m) => ({ default: m.AdminReportPage })));
+const DiscountsPage = lazy(() => import("./pages/admin/DiscountsPage").then((m) => ({ default: m.DiscountsPage })));
+const UsersPage = lazy(() => import("./pages/admin/AccountsPages").then((m) => ({ default: m.UsersPage })));
+const AgenciesPage = lazy(() => import("./pages/admin/AccountsPages").then((m) => ({ default: m.AgenciesPage })));
 const CheckInPage = lazy(() => import("./pages/manage/CheckInPage").then((m) => ({ default: m.CheckInPage })));
 const ManageMoviesPage = lazy(() => import("./pages/manage/ManageMoviesPage").then((m) => ({ default: m.ManageMoviesPage })));
 const ManageShowsPage = lazy(() => import("./pages/manage/ManageShowsPage").then((m) => ({ default: m.ManageShowsPage })));
@@ -71,13 +78,19 @@ export function App() {
           <Route path="movies" element={<ManageMoviesPage />} />
           <Route path="check-in" element={<CheckInPage />} />
         </Route>
+        <Route path="admin" element={<Require kind="admin" />}>
+          <Route index element={<AdminReportPage />} />
+          <Route path="users" element={<UsersPage />} />
+          <Route path="agencies" element={<AgenciesPage />} />
+          <Route path="discounts" element={<DiscountsPage />} />
+        </Route>
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );
 }
 
-function Require({ kind }: { kind: "user" | "agency" }) {
+function Require({ kind }: { kind: AccountKind }) {
   const session = useQuery(queries.session());
   const { pathname, search } = useLocation();
   return (
@@ -88,7 +101,7 @@ function Require({ kind }: { kind: "user" | "agency" }) {
         ) : (
           <Navigate
             replace
-            to={`/login?${kind === "agency" ? "as=agency&" : ""}next=${encodeURIComponent(pathname + search)}`}
+            to={`/login?${kind === "user" ? "" : `as=${kind}&`}next=${encodeURIComponent(pathname + search)}`}
           />
         )
       }
@@ -121,6 +134,12 @@ const AGENCY: Destination[] = [
   { to: "/manage/theaters", icon: Store, label: "Theaters" },
   { to: "/manage/check-in", icon: ScanLine, label: "Check in" },
 ];
+const ADMIN: Destination[] = [
+  { to: "/admin", icon: ChartColumn, label: "Report", end: true },
+  { to: "/admin/users", icon: Users, label: "Users" },
+  { to: "/admin/agencies", icon: Building2, label: "Agencies" },
+  { to: "/admin/discounts", icon: BadgePercent, label: "Discounts" },
+];
 const CUSTOMER: Destination[] = [
   { to: "/", icon: Clapperboard, label: "Movies", end: true },
   { to: "/tickets", icon: Ticket, label: "My tickets" },
@@ -129,8 +148,8 @@ const CUSTOMER: Destination[] = [
 function Layout() {
   const { pathname, search } = useLocation();
   const { data: session } = useQuery(queries.session());
-  const managing = pathname === "/manage" || pathname.startsWith("/manage/");
-  const agencyLook = managing || new URLSearchParams(search).get("as") === "agency";
+  const managing = /^\/(manage|admin)(\/|$)/.test(pathname);
+  const agencyLook = managing || new URLSearchParams(search).has("as");
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -138,10 +157,10 @@ function Layout() {
     document.documentElement.classList.toggle("agency", agencyLook);
   }, [agencyLook]);
 
-  const signedOut = session && !session.user && !session.agency;
+  const signedOut = session && !session.user && !session.agency && !session.admin;
   // Choosing seats and paying has its own bar at the bottom, and no distractions.
   const inCheckout = /^\/(shows|pay)\//.test(pathname);
-  const destinations = session?.agency ? AGENCY : CUSTOMER;
+  const destinations = session?.admin ? ADMIN : session?.agency ? AGENCY : CUSTOMER;
 
   return (
     <>
@@ -151,7 +170,13 @@ function Layout() {
       >
         Skip to content
       </a>
-      {managing && session?.agency ? <Sidebar name={session.agency.name} /> : <Header session={session} />}
+      {managing && session?.admin ? (
+        <Sidebar icon={ShieldCheck} name="Admin" destinations={ADMIN} />
+      ) : managing && session?.agency ? (
+        <Sidebar icon={Building2} name={session.agency.name} destinations={AGENCY} />
+      ) : (
+        <Header session={session} />
+      )}
       <main id="main" className={cn("min-h-[70vh] outline-none", managing && "px-4 py-6 md:p-8 lg:ml-64")} tabIndex={-1}>
         <Suspense fallback={<p role="status">Loading</p>}>
           <Outlet />
@@ -176,7 +201,7 @@ function Layout() {
 }
 
 function Header({ session }: { session: Session | undefined }) {
-  const person = session?.agency ?? session?.user;
+  const person = session?.admin ?? session?.agency ?? session?.user;
   return (
     <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur print:hidden">
       <div className="container mx-auto flex h-16 items-center gap-2 px-4 md:gap-4">
@@ -190,7 +215,11 @@ function Header({ session }: { session: Session | undefined }) {
           <NavLink to="/" end className={cn(TOP_LINK, "md:hidden lg:flex")}>
             <Clapperboard className="size-4" aria-hidden="true" /> Movies
           </NavLink>
-          {session?.agency ? (
+          {session?.admin ? (
+            <NavLink to="/admin" className={TOP_LINK}>
+              <ShieldCheck className="size-4" aria-hidden="true" /> Admin
+            </NavLink>
+          ) : session?.agency ? (
             <NavLink to="/manage" className={TOP_LINK}>
               <Building2 className="size-4" aria-hidden="true" /> Manage
             </NavLink>
@@ -220,19 +249,19 @@ function Header({ session }: { session: Session | undefined }) {
   );
 }
 
-/** The agency side's menu: a sidebar on computers, a slim bar with tabs below on smaller screens. */
-function Sidebar({ name }: { name: string }) {
+/** The menu for agencies and admins: a sidebar on computers, a slim bar with tabs below on smaller screens. */
+function Sidebar({ icon: Home, name, destinations }: { icon: LucideIcon; name: string; destinations: Destination[] }) {
   return (
     <header className="sticky top-0 z-50 flex items-center gap-3 border-b bg-card px-4 py-3 lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:flex-col lg:items-stretch lg:gap-0 lg:border-r lg:border-b-0 lg:p-0">
-      <Link to="/manage" className="flex min-w-0 flex-1 items-center gap-3 rounded-md lg:flex-none lg:border-b lg:p-6">
-        <Building2 className="size-8 shrink-0 text-link" aria-hidden="true" />
+      <Link to={destinations[0]!.to} className="flex min-w-0 flex-1 items-center gap-3 rounded-md lg:flex-none lg:border-b lg:p-6">
+        <Home className="size-8 shrink-0 text-link" aria-hidden="true" />
         <span className="min-w-0">
           <span className="block text-lg leading-tight font-bold">CineBook</span>
           <span className="block truncate text-xs text-muted-foreground">{name}</span>
         </span>
       </Link>
       <nav aria-label="Main" className="hidden gap-1 md:flex lg:flex-1 lg:flex-col lg:p-4">
-        {AGENCY.map(({ to, icon: Icon, label, end }) => (
+        {destinations.map(({ to, icon: Icon, label, end }) => (
           <NavLink
             key={to}
             to={to}
@@ -265,7 +294,7 @@ function AccountMenu({ name }: { name: string }) {
     }
     navigate("/");
     client.clear();
-    client.setQueryData(queries.session().queryKey, { user: null, agency: null });
+    client.setQueryData(queries.session().queryKey, { user: null, agency: null, admin: null });
   };
   return (
     <DropdownMenu>

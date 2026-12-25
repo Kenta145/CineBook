@@ -13,7 +13,7 @@ from cinebook.tickets import new_reference
 
 import mysql.connector
 
-LATEST = 6
+LATEST = 7
 OLD_RUPEES_PER_DOLLAR = 83  # the rate the site used while prices were stored in dollars
 
 
@@ -50,6 +50,8 @@ def migrate(connection):
         add_seat_types(connection)
     if current_version(connection) < 6:
         add_formats(connection)
+    if current_version(connection) < 7:
+        add_admins(connection)
 
 
 def prepare(connection):
@@ -251,6 +253,44 @@ def add_formats(connection):
     except BaseException:
         connection.rollback()
         raise
+
+
+def add_admins(connection):
+    cursor = connection.cursor(buffered=True)
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS admins (
+            admin_id INT AUTO_INCREMENT PRIMARY KEY,
+            email VARCHAR(255) NOT NULL UNIQUE,
+            password VARCHAR(255) NOT NULL
+        )"""
+    )
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS discounts (
+            discount_id INT AUTO_INCREMENT PRIMARY KEY,
+            code VARCHAR(20) NOT NULL UNIQUE,
+            percent INT NULL,
+            amount DECIMAL(10, 2) NULL,
+            starts_on DATE NULL,
+            ends_on DATE NULL,
+            max_uses INT NULL,
+            active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at DATETIME NOT NULL
+        )"""
+    )
+    for table in ("users", "agencies"):
+        if not exists(cursor, table, "blocked_at"):
+            cursor.execute(f"ALTER TABLE {table} ADD COLUMN blocked_at DATETIME NULL")
+    if not exists(cursor, "orders", "discount"):
+        cursor.execute("ALTER TABLE orders ADD COLUMN discount DECIMAL(12, 2) NOT NULL DEFAULT 0")
+    if not exists(cursor, "payments", "discount_id"):
+        cursor.execute(
+            """ALTER TABLE payments ADD COLUMN discount_id INT NULL,
+               ADD COLUMN discount_code VARCHAR(20) NULL,
+               ADD COLUMN discount DECIMAL(12, 2) NOT NULL DEFAULT 0,
+               ADD FOREIGN KEY (discount_id) REFERENCES discounts(discount_id)"""
+        )
+    cursor.execute("INSERT INTO schema_version (version) VALUES (7)")
+    connection.commit()
 
 
 def connect():

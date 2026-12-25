@@ -2,7 +2,8 @@ import { queryOptions } from "@tanstack/react-query";
 
 export type City = { city_id: number; name: string };
 export type Person = { id: number; name: string };
-export type Session = { user: Person | null; agency: Person | null };
+export type AccountKind = "user" | "agency" | "admin";
+export type Session = Record<AccountKind, Person | null>;
 
 export type Movie = {
   movie_id: number;
@@ -50,7 +51,8 @@ export type SeatStatus = { booked: string[]; held: string[]; yours: string[]; se
 
 export type Booking = Version & {
   reference: string;
-  total: string;
+  total: string; // after the discount
+  discount: string;
   checked_in_at: string | null;
   rescheduled_from: string | null; // the time it was bought for, if the show has moved
   movie_id: number;
@@ -71,7 +73,9 @@ export type Payment = {
   reference: string;
   screening_id: number | null;
   status: "pending" | "paid" | "declined" | "refunded";
-  amount: string;
+  amount: string; // after the discount
+  discount: string;
+  discount_code: string | null;
   movie_title: string;
   theater_name: string;
   start_time: string;
@@ -99,6 +103,28 @@ export type Sales = {
     total: string;
   }[];
 };
+
+type Sold = { name: string; tickets: number; revenue: string };
+export type AdminReport = Sales & { agencies: Sold[]; discounts: string; user_count: number; agency_count: number };
+
+type Account = { id: number; name: string; email: string; blocked_at: string | null; bookings: number };
+export type UserAccount = Account & { spent: string };
+export type AgencyAccount = Account & { theaters: number; revenue: string };
+export type Page<T> = { total: number; page_size: number; found: T[] };
+
+export type Discount = {
+  discount_id: number;
+  code: string;
+  percent: number | null; // either this
+  amount: string | null; // or this
+  starts_on: string | null;
+  ends_on: string | null;
+  max_uses: number | null;
+  active: boolean;
+  uses: number;
+  given: string;
+};
+export type DiscountCheck = { code: string; discount: string; total: string };
 
 export type TheaterListing = Theater & {
   movies: (Pick<Movie, "movie_id" | "title" | "genre" | "poster_url"> & { next_show: string })[];
@@ -179,5 +205,11 @@ export const queries = {
   screens: (theaterId: string | number) =>
     query<Screen[]>(`/agency/theaters/${theaterId}/screens`, "agency", "screens", String(theaterId)),
   agencyMovies: () => query<Movie[]>("/agency/movies", "agency", "movies"),
+  adminReport: (days: number) => query<AdminReport>(`/admin/report?days=${days}`, "admin", "report", days),
+  adminUsers: (search: string, page: number) =>
+    query<Page<UserAccount>>(`/admin/users?q=${encodeURIComponent(search)}&page=${page}`, "admin", "users", search, page),
+  adminAgencies: (search: string, page: number) =>
+    query<Page<AgencyAccount>>(`/admin/agencies?q=${encodeURIComponent(search)}&page=${page}`, "admin", "agencies", search, page),
+  discounts: () => query<Discount[]>("/admin/discounts", "admin", "discounts"),
   agencyShows: () => query<AgencyShow[]>("/agency/screenings", "agency", "shows"),
 };

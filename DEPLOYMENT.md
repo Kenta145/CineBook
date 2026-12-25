@@ -29,7 +29,13 @@ this for demos until a real payment provider is connected (see
 
 The site is now at `https://your-domain`. The database starts with the ten
 cities and nothing else. Create an agency account to add theaters, movies and shows.
-Anyone can create an agency account, so keep that in mind on a public site.
+Anyone can create an agency account, so make yourself an admin, who can block them:
+
+```bash
+docker compose exec app python create_admin.py you@example.com
+```
+
+It asks for a password. Then log in at `https://your-domain/admin`.
 
 To try it on your own computer, keep `DOMAIN=localhost`. The browser warns about
 the certificate, because it was made on your computer.

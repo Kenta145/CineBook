@@ -2,10 +2,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Clock, CreditCard, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { type Payment, post, queries, type ShowDetails } from "../api";
+import { type DiscountCheck, type Payment, post, queries, type ShowDetails } from "../api";
 import { Button } from "../components/button";
 import { Card, CardContent, CardHeader } from "../components/card";
-import { Bill, SeatChips } from "../components/facts";
+import { Bill, DiscountLine, SeatChips } from "../components/facts";
+import { DiscountForm } from "../components/discount-form";
 import { ShowHeader } from "../components/show-header";
 import { countdown, rupees } from "../format";
 import { groupSeats, seatRows } from "../seats";
@@ -48,10 +49,11 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
       return { seat, category, price: show.prices[category] ?? "0" };
     }),
   );
-  const total = rupees(bill.reduce((sum, group) => sum + group.total, 0));
+  const [discount, setDiscount] = useState<DiscountCheck | null>(null);
+  const total = rupees(discount?.total ?? bill.reduce((sum, group) => sum + group.total, 0));
 
   const pay = useMutation({
-    mutationFn: () => post<Payment>("/payments", { screening_id: show.screening_id }),
+    mutationFn: () => post<Payment>("/payments", { screening_id: show.screening_id, code: discount?.code }),
     onSuccess: (payment) => navigate(`/pay/${payment.reference}`),
   });
 
@@ -93,6 +95,7 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
               <h3 className="font-medium">Selected seats</h3>
               <SeatChips seats={seats} />
               <Bill groups={bill} />
+              {discount && <DiscountLine amount={discount.discount} code={discount.code} />}
             </div>
             <p className="flex justify-between border-t pt-5 text-lg font-semibold">
               <span>Total</span>
@@ -120,6 +123,14 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
                 <span className="block text-sm text-muted-foreground">You get a QR code to show at the entrance.</span>
               </span>
             </p>
+            <DiscountForm
+              showId={show.screening_id}
+              applied={discount}
+              onChange={(check) => {
+                setDiscount(check);
+                pay.reset();
+              }}
+            />
             <ErrorNote error={pay.error ?? problem} />
             <Button size="lg" className="min-h-12 w-full text-base" disabled={pay.isPending} onClick={() => pay.mutate()}>
               <CreditCard /> Pay {total}

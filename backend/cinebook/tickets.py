@@ -14,11 +14,12 @@ def new_reference(prefix="CB"):
     return f"{prefix}-" + "".join(secrets.choice(ALPHABET) for _ in range(10))
 
 
-def create(cursor, user_id, screening_id, seat_details, total):
+def create(cursor, user_id, screening_id, seat_details, total, discount=0):
     """Book seats that have already been checked and locked."""
     cursor.execute(
-        "INSERT INTO orders (reference, user_id, screening_id, total, created_at) VALUES (%s, %s, %s, %s, %s)",
-        (new_reference(), user_id, screening_id, total, clock.now()),
+        """INSERT INTO orders (reference, user_id, screening_id, total, discount, created_at)
+           VALUES (%s, %s, %s, %s, %s, %s)""",
+        (new_reference(), user_id, screening_id, total, discount, clock.now()),
     )
     order_id = cursor.lastrowid
     for detail in seat_details:
@@ -33,7 +34,7 @@ def create(cursor, user_id, screening_id, seat_details, total):
 def find(cursor, condition, *values):
     """Bookings matching a condition on o (order), scr, m, s or t, newest first."""
     cursor.execute(
-        f"""SELECT o.order_id, o.reference, o.total, o.created_at, o.checked_in_at, o.rescheduled_from,
+        f"""SELECT o.order_id, o.reference, o.total, o.discount, o.created_at, o.checked_in_at, o.rescheduled_from,
                    scr.screening_id, scr.start_time, scr.end_time, scr.format, scr.language, s.screen_number,
                    scr.movie_id, m.title AS movie_title, m.genre, m.poster_url,
                    t.name AS theater_name, t.address AS theater_address

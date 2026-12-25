@@ -62,6 +62,10 @@ def seed():
 
         password = generate_password_hash(PASSWORD)
         insert("INSERT INTO users (username, email, password) VALUES ('demo', 'user@example.com', %s)", password)
+        insert("INSERT INTO admins (email, password) VALUES ('admin@example.com', %s)", password)
+        insert(
+            "INSERT INTO discounts (code, percent, max_uses, created_at) VALUES ('WELCOME10', 10, 500, %s)", clock.now()
+        )
         agency_id = insert(
             "INSERT INTO agencies (name, email, password) VALUES ('Galaxy Cinemas', 'agency@example.com', %s)", password
         )
@@ -131,7 +135,7 @@ def seed():
                                 "UPDATE orders SET created_at = %s WHERE reference = %s",
                                 (clock.now() - timedelta(days=turn * 5 % 21), booking["reference"]),
                             )
-    print(f"Demo data added. Log in as user@example.com or agency@example.com, password: {PASSWORD}")
+    print(f"Demo data added. Log in as user@example.com, agency@example.com or (at /admin) admin@example.com, password: {PASSWORD}")
 
 
 if __name__ == "__main__":

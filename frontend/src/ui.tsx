@@ -187,12 +187,13 @@ type ConfirmProps = {
   question: string;
   explanation: string;
   action: string;
+  keep?: string; // the way out
   done: string;
   run: () => Promise<unknown>;
 };
 
 /** A button for something that cannot be undone: asks first, then reports back. */
-export function ConfirmButton({ label, name, question, explanation, action, done, run }: ConfirmProps) {
+export function ConfirmButton({ label, name, question, explanation, action, keep = "Keep it", done, run }: ConfirmProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -221,7 +222,7 @@ export function ConfirmButton({ label, name, question, explanation, action, done
           <ErrorNote error={error} />
           <div className="flex flex-wrap justify-end gap-3 pt-2">
             <Button variant="outline" className="min-h-10" onClick={() => setOpen(false)}>
-              Keep it
+              {keep}
             </Button>
             <Button className="min-h-10 border-red-800 bg-red-700 text-white" disabled={busy} onClick={confirm}>
               {action}

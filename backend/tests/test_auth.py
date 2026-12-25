@@ -52,7 +52,7 @@ def test_logout_ends_the_session(user):
 
 
 def test_session_reports_who_is_logged_in(client, user, agency):
-    assert client.get("/api/session").json == {"user": None, "agency": None}
+    assert client.get("/api/session").json == {"user": None, "agency": None, "admin": None}
     assert user.get("/api/session").json["user"]["name"] == "asha"
     assert agency.get("/api/session").json["agency"]["name"] == "Galaxy Cinemas"
 

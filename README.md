@@ -47,6 +47,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 │   ├── cinebook/                    the API, one file per area
 │   ├── init_db.sql                  creates the database (deletes existing data)
 │   ├── migrate.py                   upgrades an older database, keeping its data
+│   ├── create_admin.py              adds an admin, or changes the password of one
 │   ├── seed_demo.py                 adds demo accounts, movies and shows
 │   ├── seed_tmdb.py                 adds popular movies from TMDB
 │   └── tests/                       backend tests
@@ -65,6 +66,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Shows in 2D, 3D, IMAX and 4DX, and in different languages
 - A notice under My tickets when a show moves
 - Seats held for 5 minutes during checkout
+- Discount codes at checkout
 - Simulated payments, with refunds shown under My tickets
 - One booking for up to 10 seats, with a QR code ticket
 - Booking history page for logged-in users
@@ -81,6 +83,20 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Sales report by day and movie, and how full the next shows are
 - Ticket checks at the door, by number or barcode scanner
 
+### Admin Experience
+
+- Sales report across all agencies
+- Search users and agencies, and block or unblock them
+- Discount codes with a percent or amount, dates and a limit
+
+Admins cannot sign up on the site. This command adds one, or changes an admin's password:
+
+```bash
+python backend/create_admin.py you@example.com
+```
+
+Then log in at `/admin`.
+
 ## Setup
 
 ### Linux, in one command
@@ -93,7 +109,7 @@ scripts/dev.sh run
 
 This keeps its own database in `.dev/`, adds demo data and serves the site on
 `http://127.0.0.1:5000`. Log in as `user@example.com` (customer) or
-`agency@example.com` (agency) with the password `demo-password`.
+`agency@example.com` (agency), or at `/admin` as `admin@example.com`, with the password `demo-password`.
 
 ### Windows, macOS, or your own MySQL
 
@@ -181,6 +197,11 @@ All addresses start with `/api`. Some of the core ones:
 - `PUT /agency/theaters/<id>/screens/<id>/rows`
 - `PUT /agency/theaters/<id>/screens/<id>/formats`
 - `PUT /agency/screenings/<id>`
+- `POST /admin/login`, `GET /admin/report?days=30`
+- `GET /admin/users`, `PUT /admin/users/<id>`
+- `GET /admin/agencies`, `PUT /admin/agencies/<id>`
+- `GET /admin/discounts`, `POST /admin/discounts`, `PUT /admin/discounts/<id>`
+- `POST /discounts/check`
 - `POST /agency/check-in`
 - `GET /user/bookings`
 

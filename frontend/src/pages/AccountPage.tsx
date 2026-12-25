@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Film } from "lucide-react";
+import { Building2, Film, ShieldCheck } from "lucide-react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { post, queries } from "../api";
+import { type AccountKind, post, queries } from "../api";
 import { Button } from "../components/button";
 import { Card } from "../components/card";
 import { safeNext } from "../safeNext";
@@ -12,9 +12,12 @@ export function AccountPage({ mode }: { mode: "login" | "register" }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const isAgency = params.get("as") === "agency";
-  const kind = isAgency ? "agency" : "user";
   const isLogin = mode === "login";
+  const wanted = params.get("as");
+  // Admins are not made on the site, so there is only a login for them.
+  const kind: AccountKind = wanted === "agency" ? "agency" : wanted === "admin" && isLogin ? "admin" : "user";
+  const isAgency = kind === "agency";
+  const isAdmin = kind === "admin";
 
   const submit = useMutation({
     mutationFn: async ({ name = "", email = "", password = "", who = email }: Record<string, string>) => {
@@ -23,8 +26,8 @@ export function AccountPage({ mode }: { mode: "login" | "register" }) {
       return client.fetchQuery({ ...queries.session(), staleTime: 0 });
     },
     onSuccess: () => {
-      client.removeQueries({ predicate: (query) => ["bookings", "refunds", "payment", "agency", "seats"].includes(String(query.queryKey[0])) });
-      navigate(safeNext(params.get("next"), isAgency ? "/manage" : "/"), { replace: true });
+      client.removeQueries({ predicate: (query) => ["bookings", "refunds", "payment", "agency", "admin", "seats"].includes(String(query.queryKey[0])) });
+      navigate(safeNext(params.get("next"), isAdmin ? "/admin" : isAgency ? "/manage" : "/"), { replace: true });
     },
   });
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -44,7 +47,7 @@ export function AccountPage({ mode }: { mode: "login" | "register" }) {
     );
   };
 
-  const Icon = isAgency ? Building2 : Film;
+  const Icon = isAdmin ? ShieldCheck : isAgency ? Building2 : Film;
   const option = (agency: boolean, label: string) => (
     <label className="flex min-h-10 cursor-pointer items-center justify-center rounded-sm px-2 text-sm font-medium text-muted-foreground has-checked:bg-background has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-link">
       <input type="radio" name="kind" className="sr-only" checked={isAgency === agency} onChange={() => chooseKind(agency)} />
@@ -56,19 +59,21 @@ export function AccountPage({ mode }: { mode: "login" | "register" }) {
       <Card className="space-y-6 p-6 md:p-8">
         <div className="space-y-2 text-center">
           <Icon className="mx-auto size-10 text-link" aria-hidden="true" />
-          <PageTitle title={isLogin ? "Log in" : "Create an account"}>{isLogin ? "Welcome back" : "Create an account"}</PageTitle>
+          <PageTitle title={isLogin ? "Log in" : "Create an account"}>{isAdmin ? "Admin login" : isLogin ? "Welcome back" : "Create an account"}</PageTitle>
           <p className="text-sm text-muted-foreground">
-            {isAgency ? "Manage your theaters, shows and sales" : "Book movies and keep your tickets in one place"}
+            {isAdmin ? "Look after the whole site" : isAgency ? "Manage your theaters, shows and sales" : "Book movies and keep your tickets in one place"}
           </p>
         </div>
-        <fieldset className="grid grid-cols-2 rounded-md bg-muted p-1">
-          <legend className="sr-only">Type of account</legend>
-          {option(false, "I book tickets")}
-          {option(true, "I run theaters")}
-        </fieldset>
+        {!isAdmin && (
+          <fieldset className="grid grid-cols-2 rounded-md bg-muted p-1">
+            <legend className="sr-only">Type of account</legend>
+            {option(false, "I book tickets")}
+            {option(true, "I run theaters")}
+          </fieldset>
+        )}
         <form className="space-y-4" onSubmit={onSubmit} key={kind}>
           {isLogin ? (
-            <Field label={isAgency ? "Email or agency name" : "Email or username"} name="who" autoComplete="username" required />
+            <Field label={isAdmin ? "Email" : isAgency ? "Email or agency name" : "Email or username"} name="who" autoComplete="username" required />
           ) : (
             <>
               <Field label={isAgency ? "Agency name" : "Username"} name="name" autoComplete={isAgency ? "organization" : "username"} maxLength={255} required />
@@ -89,12 +94,12 @@ export function AccountPage({ mode }: { mode: "login" | "register" }) {
             {isLogin ? "Log in" : "Create account"}
           </Button>
         </form>
-        <p className="text-center text-sm text-muted-foreground">
+        {!isAdmin && <p className="text-center text-sm text-muted-foreground">
           {isLogin ? "New here? " : "Already have an account? "}
           <Link className="font-medium text-link underline underline-offset-4" to={{ pathname: isLogin ? "/register" : "/login", search: params.toString() }}>
             {isLogin ? "Create an account" : "Log in"}
           </Link>
-        </p>
+        </p>}
       </Card>
     </div>
   );
