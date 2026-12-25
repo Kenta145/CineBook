@@ -18,6 +18,8 @@ def test_movie_with_only_a_title_can_be_added(agency):
         {"title": ""},
         {"title": "x" * 256},
         {"poster_url": "javascript:alert(1)"},
+        {"banner_url": "javascript:alert(1)"},
+        {"language": "x" * 51},
         {"duration_minutes": "-5"},
         {"duration_minutes": "abc"},
         {"release_date": "someday"},

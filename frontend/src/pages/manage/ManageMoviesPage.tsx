@@ -81,8 +81,11 @@ function AddMovie({ onClose }: { onClose: () => void }) {
           <textarea id={descriptionId} name="description" rows={3} maxLength={5000} />
         </div>
         <Field label="Genre (optional)" name="genre" maxLength={100} hint="Separate several with commas" />
+        <Field label="Language (optional)" name="language" maxLength={50} />
+        <Field label="Release date (optional)" name="release_date" type="date" hint="A future date lists it under Coming soon until its first show." />
         <Field label="Length in minutes (optional)" name="duration_minutes" type="number" min={1} max={1000} hint="Used to keep shows from overlapping. 120 if left empty." />
         <Field label="Poster address (optional)" name="poster_url" type="url" placeholder="https://" maxLength={255} hint="Without one, a poster is made from the title." />
+        <Field label="Banner address (optional)" name="banner_url" type="url" placeholder="https://" maxLength={255} hint="A wide picture for the top of the home page." />
         <ErrorNote error={add.error} />
         <button className="button" disabled={add.isPending}>
           Add movie

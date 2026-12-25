@@ -13,7 +13,7 @@ from cinebook.tickets import new_reference
 
 import mysql.connector
 
-LATEST = 3
+LATEST = 4
 OLD_RUPEES_PER_DOLLAR = 83  # the rate the site used while prices were stored in dollars
 
 
@@ -44,6 +44,8 @@ def migrate(connection):
         add_orders_and_rupees(connection)
     if current_version(connection) < 3:
         add_payments(connection)
+    if current_version(connection) < 4:
+        add_movie_details(connection)
 
 
 def prepare(connection):
@@ -179,6 +181,14 @@ def add_payments(connection):
     except BaseException:
         connection.rollback()
         raise
+
+
+def add_movie_details(connection):
+    cursor = connection.cursor(buffered=True)
+    if not exists(cursor, "movies", "language"):
+        cursor.execute("ALTER TABLE movies ADD COLUMN language VARCHAR(50), ADD COLUMN banner_url VARCHAR(255)")
+    cursor.execute("INSERT INTO schema_version (version) VALUES (4)")
+    connection.commit()
 
 
 def connect():

@@ -1,6 +1,6 @@
-import "@fontsource-variable/anybody/standard.css";
-import "@fontsource-variable/hanken-grotesk/index.css";
-import "./styles.css";
+import "@fontsource-variable/inter/index.css";
+import "@fontsource-variable/jetbrains-mono/index.css";
+import "./index.css";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

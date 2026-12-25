@@ -15,7 +15,7 @@ let pagesOpened = 0;
 
 /** The page heading. After moving to a new page it takes focus, so screen
  *  readers announce the page and the keyboard continues from its top. */
-export function PageTitle({ children, title }: { children: ReactNode; title: string }) {
+export function PageTitle({ children, title, className }: { children: ReactNode; title: string; className?: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (pagesOpened++ > 0) heading.current?.focus({ preventScroll: true });
@@ -24,7 +24,7 @@ export function PageTitle({ children, title }: { children: ReactNode; title: str
     document.title = `${title} | CineBook`;
   }, [title]);
   return (
-    <h1 ref={heading} tabIndex={-1}>
+    <h1 ref={heading} tabIndex={-1} className={className}>
       {children}
     </h1>
   );
@@ -120,12 +120,12 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       onClick={(event) => event.target === dialog.current && onClose()}
     >
       <div className="dialog-body stack">
-        <header className="row">
+        <div className="row">
           <h2 id={titleId}>{title}</h2>
           <button className="icon-button" aria-label="Close" onClick={onClose}>
             <X aria-hidden="true" />
           </button>
-        </header>
+        </div>
         {children}
       </div>
     </dialog>

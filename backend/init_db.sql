@@ -85,7 +85,9 @@ CREATE TABLE movies (
     release_date DATE,
     genre VARCHAR(100),
     duration_minutes INT,
-    poster_url VARCHAR(255)
+    poster_url VARCHAR(255),
+    language VARCHAR(50),
+    banner_url VARCHAR(255) -- wide picture for the home page
 );
 
 -- Create the agency_movies junction table for many-to-many relationship
@@ -173,4 +175,4 @@ CREATE TABLE payments (
 
 -- Lets backend/migrate.py know what an existing database still needs
 CREATE TABLE schema_version (version INT NOT NULL);
-INSERT INTO schema_version (version) VALUES (3);
+INSERT INTO schema_version (version) VALUES (4);

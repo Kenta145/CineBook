@@ -67,6 +67,31 @@ def test_movies_are_listed_only_where_they_are_showing(client, screening_id):
     assert client.get("/api/movies?city_id=999").status_code == 404
 
 
+def test_coming_soon_lists_unreleased_movies_without_shows(client, venue, screening_id):
+    venue.add_movie("Next Year", release_date="2099-05-01", language="Tamil")
+    venue.add_movie("Sooner", release_date="2098-01-01")
+    venue.add_movie("Already Out", release_date="2020-01-01")
+    venue.add_movie("No Date")
+    soon = client.get("/api/movies/coming-soon").json
+    assert [(m["title"], m["release_date"]) for m in soon] == [("Sooner", "2098-01-01"), ("Next Year", "2099-05-01")]
+    assert soon[1]["language"] == "Tamil"
+
+
+def test_unreleased_movie_already_on_sale_is_now_showing(client, venue):
+    movie_id = venue.add_movie("Advance", release_date="2099-05-01")
+    venue.schedule("2099-05-01T10:00", movie_id=movie_id)
+    assert client.get("/api/movies/coming-soon").json == []
+    assert [m["title"] for m in client.get("/api/movies").json] == ["Advance"]
+
+
+def test_coming_soon_follows_the_city_and_the_agency_catalog(client, agency, venue):
+    movie_id = venue.add_movie("Next Year", release_date="2099-05-01")
+    assert len(client.get("/api/movies/coming-soon?city_id=1").json) == 1
+    assert client.get("/api/movies/coming-soon?city_id=2").json == []
+    agency.delete(f"/api/agency/movies/{movie_id}")
+    assert client.get("/api/movies/coming-soon").json == []
+
+
 def test_past_shows_are_not_listed(client, venue, screening_id, db):
     make_past(db, screening_id)
     assert client.get("/api/movies").json == []

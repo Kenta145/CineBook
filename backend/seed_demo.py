@@ -14,12 +14,19 @@ from cinebook.db import transaction
 
 PASSWORD = "demo-password"
 MOVIES = [
-    ("Midnight Express Line", "Thriller", 128, "A signalman notices a train that is not on any timetable."),
-    ("Ocean of Stars", "Sci-Fi", 142, "The last crew to leave Earth finds a message addressed to them."),
-    ("The Last Raga", "Drama", 117, "A retired sitar player agrees to one final student."),
-    ("Neon Monsoon", "Action", 134, "One courier, one flooded city, one night to deliver."),
-    ("Paper Tigers", "Comedy", 105, "Three clerks accidentally become the most feared gang in town."),
-    ("Kolkata Nights", "Romance", 121, "Two strangers keep missing the same last tram."),
+    ("Midnight Express Line", "Thriller", "English", 128, "A signalman notices a train that is not on any timetable."),
+    ("Ocean of Stars", "Sci-Fi", "English", 142, "The last crew to leave Earth finds a message addressed to them."),
+    ("The Last Raga", "Drama", "Hindi", 117, "A retired sitar player agrees to one final student."),
+    ("Neon Monsoon", "Action", "Hindi", 134, "One courier, one flooded city, one night to deliver."),
+    ("Paper Tigers", "Comedy", "Tamil", 105, "Three clerks accidentally become the most feared gang in town."),
+    ("Kolkata Nights", "Romance", "Bengali", 121, "Two strangers keep missing the same last tram."),
+]
+# Released this many days from now
+COMING_SOON = [
+    ("Monsoon Mail", "Drama", "Malayalam", 126, "A postman sets out to deliver a letter forty years late.", 20),
+    ("Second Innings", "Sports", "Hindi", 138, "A dropped captain returns to coach the team that dropped her.", 34),
+    ("The Clockmaker of Pune", "Mystery", "Marathi", 119, "Every clock he repairs stops at the same minute.", 48),
+    ("Signal Lost", "Sci-Fi", "English", 131, "A lunar relay station starts answering questions nobody asked.", 75),
 ]
 # name, address, city, seats on each screen
 THEATERS = [
@@ -52,13 +59,21 @@ def seed():
             "INSERT INTO agencies (name, email, password) VALUES ('Galaxy Cinemas', 'agency@example.com', %s)", password
         )
         movies = []
-        for title, genre, minutes, description in MOVIES:
+        for title, genre, language, minutes, description in MOVIES:
             movie_id = insert(
-                "INSERT INTO movies (title, genre, duration_minutes, description) VALUES (%s, %s, %s, %s)",
-                title, genre, minutes, description,
+                "INSERT INTO movies (title, genre, language, duration_minutes, description) VALUES (%s, %s, %s, %s, %s)",
+                title, genre, language, minutes, description,
             )
             insert("INSERT INTO agency_movies (agency_id, movie_id) VALUES (%s, %s)", agency_id, movie_id)
             movies.append((movie_id, minutes))
+
+        for title, genre, language, minutes, description, days in COMING_SOON:
+            movie_id = insert(
+                """INSERT INTO movies (title, genre, language, duration_minutes, description, release_date)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                title, genre, language, minutes, description, clock.now().date() + timedelta(days=days),
+            )
+            insert("INSERT INTO agency_movies (agency_id, movie_id) VALUES (%s, %s)", agency_id, movie_id)
 
         tomorrow = clock.now().date() + timedelta(days=1)
         # Someone nobody can log in as, whose bookings give the sales page something to show.

@@ -30,7 +30,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 
 ## Tech Stack
 
-- Frontend: React, TypeScript, Vite
+- Frontend: React, TypeScript, Vite, Tailwind CSS
 - Backend: Flask, MySQL Connector
 - Auth: Flask sessions, Werkzeug password hashing
 - Database: MySQL

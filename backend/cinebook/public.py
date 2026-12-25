@@ -70,6 +70,27 @@ def movies():
     return jsonify(found)
 
 
+@blueprint.get("/movies/coming-soon")
+def coming_soon():
+    """Unreleased movies on an agency's list that are not on sale yet."""
+    city_id = request.args.get("city_id", type=int)
+    in_city, values = "", [clock.now().date(), clock.now()]
+    if city_id:
+        in_city = "AND am.agency_id IN (SELECT agency_id FROM theaters WHERE city_id = %s)"
+        values.insert(1, city_id)
+    with transaction() as cursor:
+        cursor.execute(
+            f"""SELECT * FROM movies m
+                WHERE m.release_date > %s
+                  AND EXISTS (SELECT 1 FROM agency_movies am WHERE am.movie_id = m.movie_id {in_city})
+                  AND NOT EXISTS (SELECT 1 FROM screenings scr
+                                  WHERE scr.movie_id = m.movie_id AND scr.start_time > %s)
+                ORDER BY m.release_date, m.title""",
+            values,
+        )
+        return jsonify(cursor.fetchall())
+
+
 @blueprint.get("/movies/<int:movie_id>")
 def movie_details(movie_id):
     city_id = request.args.get("city_id", type=int)

@@ -80,6 +80,8 @@ def add_movie():
         text(data, "genre", "Genre", max_length=100, required=False),
         integer(data, "duration_minutes", "Duration", high=1000, required=False),
         web_address(data, "poster_url", "Poster URL"),
+        text(data, "language", "Language", max_length=50, required=False),
+        web_address(data, "banner_url", "Banner URL"),
     )
     with transaction() as cursor:
         # The catalog is shared: a title another agency added is linked, not copied.
@@ -89,8 +91,9 @@ def add_movie():
             movie_id = existing["movie_id"]
         else:
             cursor.execute(
-                """INSERT INTO movies (title, description, release_date, genre, duration_minutes, poster_url)
-                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                """INSERT INTO movies (title, description, release_date, genre, duration_minutes, poster_url,
+                                       language, banner_url)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                 movie,
             )
             movie_id = cursor.lastrowid

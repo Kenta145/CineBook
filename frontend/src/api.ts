@@ -12,6 +12,8 @@ export type Movie = {
   duration_minutes: number | null;
   release_date: string | null;
   poster_url: string | null;
+  banner_url: string | null;
+  language: string | null;
 };
 export type MovieSummary = Movie & { show_dates: string[]; from_price: string };
 
@@ -120,7 +122,8 @@ const inCity = (cityId: string) => (cityId ? `?city_id=${encodeURIComponent(city
 export const queries = {
   session: () => query<Session>("/session", "session"),
   cities: () => query<City[]>("/cities", "cities"),
-  movies: (cityId: string) => query<MovieSummary[]>(`/movies${inCity(cityId)}`, "movies", cityId),
+  movies: (cityId: string) => query<MovieSummary[]>(`/movies${inCity(cityId)}`, "movies", "now", cityId),
+  comingSoon: (cityId: string) => query<Movie[]>(`/movies/coming-soon${inCity(cityId)}`, "movies", "soon", cityId),
   movie: (id: string, cityId: string) =>
     query<MovieDetails>(`/movies/${encodeURIComponent(id)}${inCity(cityId)}`, "movie", id, cityId),
   show: (id: string) => query<ShowDetails>(`/screenings/${encodeURIComponent(id)}`, "show", id),

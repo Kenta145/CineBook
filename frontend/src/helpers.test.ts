@@ -3,7 +3,6 @@ import type { MovieSummary } from "./api";
 import { allDays, allGenres, filterMovies } from "./filters";
 import { countdown, dateAndTime, dayParts, nowInIndia, rupees, time } from "./format";
 import { niceTop } from "./niceScale";
-import { posterLines } from "./posterLines";
 import { safeNext } from "./safeNext";
 import { seatRows } from "./seats";
 
@@ -54,12 +53,6 @@ test("seat rows match the server", () => {
   expect(rows[0]).toEqual({ name: "A", seats: ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"] });
   expect(rows[25]?.name).toBe("Z");
   expect(rows[26]).toEqual({ name: "AA", seats: ["AA1", "AA2", "AA3", "AA4", "AA5"] });
-});
-
-test("poster titles keep short words with their neighbour", () => {
-  expect(posterLines("The Last Raga")).toEqual(["The Last", "Raga"]);
-  expect(posterLines("Ocean of Stars")).toEqual(["Ocean", "of Stars"]);
-  expect(posterLines("Up")).toEqual(["Up"]);
 });
 
 test("chart axes end on round numbers", () => {

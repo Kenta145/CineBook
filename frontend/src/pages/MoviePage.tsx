@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 import { queries, type Show } from "../api";
 import { CitySelect, useCity } from "../city";
-import { dayParts, longDate, rupees, time } from "../format";
+import { dayParts, longDate, nowInIndia, rupees, time } from "../format";
 import { Poster } from "../Poster";
 import { Loaded, PageTitle } from "../ui";
 
@@ -20,13 +20,13 @@ export function MoviePage() {
           <div className="stack">
             <PageTitle title={data.title}>{data.title}</PageTitle>
             <p className="muted">
-              {[data.genre, data.duration_minutes && `${data.duration_minutes} minutes`].filter(Boolean).join(", ")}
+              {[data.genre, data.language, data.duration_minutes && `${data.duration_minutes} minutes`].filter(Boolean).join(", ")}
             </p>
             {data.description && <p className="prose">{data.description}</p>}
             <h2>
               Showtimes in <CitySelect />
             </h2>
-            <Showtimes shows={data.screenings} />
+            <Showtimes shows={data.screenings} releaseDate={data.release_date} />
           </div>
         </div>
       )}
@@ -34,11 +34,17 @@ export function MoviePage() {
   );
 }
 
-function Showtimes({ shows }: { shows: Show[] }) {
+function Showtimes({ shows, releaseDate }: { shows: Show[]; releaseDate: string | null }) {
   const [params, setParams] = useSearchParams();
   const days = [...new Set(shows.map((show) => show.start_time.slice(0, 10)))];
   if (days.length === 0) {
-    return <p className="empty">No upcoming shows here. Try another city.</p>;
+    return (
+      <p className="empty">
+        {releaseDate && releaseDate > nowInIndia()
+          ? `Coming on ${longDate(releaseDate)}. Showtimes are not on sale yet.`
+          : "No upcoming shows here. Try another city."}
+      </p>
+    );
   }
   const wanted = params.get("day") ?? "";
   const day = days.includes(wanted) ? wanted : days[0]!;

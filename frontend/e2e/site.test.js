@@ -20,7 +20,7 @@ before(async () => {
     await page.getByLabel(/^Email or/).fill(EMAILS[kind]);
     await page.getByLabel("Password").fill("demo-password");
     await page.getByRole("button", { name: "Log in" }).click();
-    await page.getByRole("button", { name: "Log out" }).waitFor();
+    await page.getByRole("button", { name: "Account" }).waitFor();
     sessions[kind] = await page.context().storageState();
   }
 });
@@ -63,7 +63,7 @@ async function openSeats(page, matches) {
 describe("booking", () => {
   test("on a phone: browse, log in midway, book, open the ticket, cancel", async () => {
     const page = await open("/", { phone: true, timezoneId: "America/New_York" });
-    await page.getByRole("link", { name: /Kolkata Nights/ }).click();
+    await page.locator(".movie-card", { hasText: "Kolkata Nights" }).click();
     const showtime = page.locator(".time").last();
     const shownTime = await showtime.locator("strong").innerText();
     assert.match(shownTime, /^(11:00 am|3:00 pm|7:00 pm)$/i, "theater time, whatever the visitor time zone");
@@ -115,7 +115,8 @@ describe("booking", () => {
     await page.getByText(/^Refunds \(/).tap();
     await page.getByText("You cancelled this booking").first().waitFor();
 
-    await page.getByRole("button", { name: "Log out" }).tap();
+    await page.getByRole("button", { name: "Account" }).tap();
+    await page.getByRole("menuitem", { name: "Log out" }).tap();
     await page.getByRole("link", { name: "Log in" }).waitFor();
     assert.equal((await api(page, "/user/bookings")).error, "Please log in as a user.");
     assert.deepEqual(page.problems, []);
@@ -177,12 +178,80 @@ test("search and filters narrow the list, and stay after a refresh", async () =>
   assert.ok(everything > 1);
   await page.reload();
   await page.getByText("1 movie found").waitFor();
-  await page.getByLabel("Search movies").fill("zzz");
+  await page.getByRole("searchbox").fill("zzz");
   await page.getByText("No movie matches").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await page.waitForFunction((count) => document.querySelectorAll(".movie-card").length === count, everything);
-  await page.getByLabel("City").selectOption({ label: "Lucknow" });
-  await page.getByText("Nothing is showing here yet").waitFor();
+});
+
+describe("home page", () => {
+  test("choosing a city changes the movies, and is remembered", async () => {
+    const page = await open("/");
+    const choose = async (name) => {
+      await page.getByRole("button", { name: /^City:/ }).click();
+      await page.getByRole("dialog").getByRole("button", { name }).click();
+    };
+    await choose("Lucknow");
+    await page.getByText("No movies are showing in Lucknow yet").waitFor();
+    assert.equal(await page.getByLabel("Featured movies").count(), 0);
+    await page.reload();
+    await page.getByRole("button", { name: "City: Lucknow" }).waitFor();
+    await choose("All cities");
+    await page.locator(".movie-card").first().waitFor();
+  });
+
+  test("coming soon lists unreleased movies with their dates", async () => {
+    const page = await open("/");
+    await page.getByRole("tab", { name: "Coming soon" }).click();
+    const card = page.locator(".movie-card", { hasText: "Monsoon Mail" });
+    await card.waitFor();
+    assert.match(await card.innerText(), /Coming soon[\s\S]*Malayalam/);
+    const badge = await card.getByText("Coming soon", { exact: true }).boundingBox();
+    const corner = await card.boundingBox();
+    assert.ok(badge.y - corner.y < 20, "the badge sits on the poster's corner");
+    await page.reload();
+    await card.click();
+    await page.getByText(/^Coming on .*not on sale yet/).waitFor();
+  });
+
+  test("searching from another page goes home, and hides the banner", async () => {
+    const page = await open("/login");
+    await page.getByRole("searchbox").fill("bengali");
+    await page.getByText("1 movie found").waitFor();
+    assert.equal(await page.getByRole("searchbox").inputValue(), "bengali");
+    assert.equal(await page.getByLabel("Featured movies").count(), 0);
+    await page.getByRole("searchbox").fill("");
+    await page.getByLabel("Featured movies").waitFor();
+  });
+
+  test("the banner moves by itself until paused, and stays still for reduced motion", async () => {
+    const slide = (page) => page.getByText(/^\d of 5$/).innerText();
+    const page = await open("/");
+    await page.getByRole("button", { name: "Next movie" }).click();
+    await page.getByText("2 of 5", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Pause slides" }).click();
+    await page.mouse.move(5, 700);
+    await page.waitForTimeout(6800);
+    assert.equal(await slide(page), "2 of 5");
+    await page.getByRole("button", { name: "Play slides" }).click();
+    await page.mouse.move(5, 700);
+    await page.locator("body").evaluate(() => document.activeElement.blur());
+    await page.getByText("3 of 5", { exact: true }).waitFor();
+
+    const calm = await open("/", { reducedMotion: "reduce" });
+    await calm.getByRole("button", { name: "Play slides" }).waitFor();
+  });
+
+  test("the theme follows the device until chosen, and the choice is kept", async () => {
+    const page = await open("/", { colorScheme: "dark" });
+    const isDark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+    assert.equal(await isDark(), true);
+    await page.getByRole("button", { name: "Use light mode" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "Use dark mode" }).waitFor();
+    assert.equal(await isDark(), false);
+    assert.deepEqual(page.problems, []);
+  });
 });
 
 describe("agency", () => {
@@ -301,7 +370,10 @@ test("pages that need a login ask for it, and unknown addresses are explained", 
 });
 
 describe("accessibility and phone layout", () => {
-  const check = (name, path, options = {}, prepare = async () => {}) =>
+  const check = (name, path, options = {}, prepare) => {
+    for (const colorScheme of ["light", "dark"]) scan(`${name}, ${colorScheme}`, path, { colorScheme, ...options }, prepare);
+  };
+  const scan = (name, path, options, prepare = async () => {}) =>
     test(name, async () => {
       const page = await open(path, { phone: true, bypassCSP: true, reducedMotion: "reduce", ...options });
       await prepare(page);
@@ -322,6 +394,11 @@ describe("accessibility and phone layout", () => {
   };
   check("movies", "/");
   check("movies on a computer", "/", { phone: false });
+  check("choosing a city", "/", {}, async (page) => {
+    await page.getByRole("button", { name: /^City:/ }).click();
+    await page.getByRole("button", { name: "Mumbai" }).waitFor();
+  });
+  check("coming soon", "/?tab=soon", {}, (page) => page.locator(".movie-card").first().waitFor());
   check("movie", "/", {}, async (page) => {
     await page.locator(".movie-card").first().click();
     await page.locator(".time").first().waitFor();
