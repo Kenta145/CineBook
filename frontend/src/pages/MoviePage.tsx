@@ -8,7 +8,8 @@ import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Card } from "../components/card";
 import { cn } from "../cn";
-import { dayParts, longDate, nowInIndia, rupees, time } from "../format";
+import { languagesOf } from "../filters";
+import { dayParts, longDate, nowInIndia, rupees, time, version } from "../format";
 import { Poster } from "../Poster";
 import { Loaded, PageTitle } from "../ui";
 
@@ -33,7 +34,7 @@ export function MoviePage() {
               </div>
               <div className="min-w-0 space-y-3">
                 <div className="flex flex-wrap gap-2">
-                  {[data.language, data.genre].filter(Boolean).map((fact) => (
+                  {[...languagesOf({ ...data, languages: onSale(data, "language") }), ...onSale(data, "format"), data.genre].filter(Boolean).map((fact) => (
                     <Badge key={fact} className="bg-white/15 text-white">{fact}</Badge>
                   ))}
                 </div>
@@ -68,10 +69,26 @@ export function MoviePage() {
   );
 }
 
+/** The different languages or formats this movie is shown in. */
+const onSale = (movie: MovieDetails, detail: "language" | "format") =>
+  [...new Set(movie.screenings.map((show) => show[detail]))].filter((value) => value !== null).sort();
+
 function Showtimes({ movie }: { movie: MovieDetails }) {
   const cityName = useCityName();
   const [params, setParams] = useSearchParams();
-  const shows = movie.screenings;
+  const versions = [...new Set(movie.screenings.map(version))].sort();
+  const wantedVersion = params.get("version") ?? "";
+  const chosenVersion = versions.includes(wantedVersion) ? wantedVersion : "";
+  const shows = movie.screenings.filter((show) => !chosenVersion || version(show) === chosenVersion);
+  const choose = (name: string, value: string) =>
+    setParams(
+      (current) => {
+        if (value) current.set(name, value);
+        else current.delete(name);
+        return current;
+      },
+      { replace: true },
+    );
   const days = [...new Set(shows.map((show) => show.start_time.slice(0, 10)))];
   if (days.length === 0) {
     const upcoming = movie.release_date && movie.release_date > nowInIndia();
@@ -92,6 +109,24 @@ function Showtimes({ movie }: { movie: MovieDetails }) {
   const theaters = [...Map.groupBy(shows.filter((show) => show.start_time.startsWith(day)), (show) => show.theater_id).values()];
   return (
     <>
+      {versions.length > 1 && (
+        <section>
+          <h2 className="mb-3 text-xl font-semibold">Format and language</h2>
+          <div role="group" aria-label="Format and language" className="flex flex-wrap gap-2">
+            {["", ...versions].map((option) => (
+              <Button
+                key={option}
+                variant={option === chosenVersion ? "default" : "outline"}
+                aria-pressed={option === chosenVersion}
+                className="min-h-11 md:min-h-10"
+                onClick={() => choose("version", option)}
+              >
+                {option || "All"}
+              </Button>
+            ))}
+          </div>
+        </section>
+      )}
       <section>
         <h2 className="mb-3 text-xl font-semibold">Select a date</h2>
         <div role="group" aria-label="Day" className="-mx-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none]">
@@ -104,7 +139,7 @@ function Showtimes({ movie }: { movie: MovieDetails }) {
                 variant={option === day ? "default" : "outline"}
                 aria-pressed={option === day}
                 className="h-auto min-w-20 shrink-0 flex-col gap-0.5 py-2.5"
-                onClick={() => setParams({ day: option }, { replace: true })}
+                onClick={() => choose("day", option)}
               >
                 <span className="text-xs">{name}</span>
                 <span className="text-base font-bold">{date}</span>
@@ -149,6 +184,7 @@ function Showtime({ show }: { show: MovieDetails["screenings"][number] }) {
     return (
       <div className={cn(TIME, "border-red-500/30 bg-red-500/15")}>
         <span className="font-semibold">{time(show.start_time)}</span>
+        <span className="text-xs">{version(show)}</span>
         <span className="text-xs">Sold out</span>
       </div>
     );
@@ -163,6 +199,7 @@ function Showtime({ show }: { show: MovieDetails["screenings"][number] }) {
       )}
     >
       <strong className="font-semibold">{time(show.start_time)}</strong>
+      <span className="text-xs">{version(show)}</span>
       <span className="text-xs">
         {Object.keys(show.prices).length > 1 && "From "}
         {rupees(show.from_price)}, Screen {show.screen_number}

@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify, session
 from mysql.connector import errorcode
 from mysql.connector.errors import IntegrityError
 
-from . import clock, seats, tickets
+from . import clock, formats, seats, tickets
 from .auth import login_required
 from .db import transaction
 from .errors import ApiError
@@ -173,7 +173,7 @@ def list_screens(theater_id):
     with transaction() as cursor:
         require_theater(cursor, theater_id)
         cursor.execute(
-            """SELECT screen_id, screen_number, capacity, row_categories FROM screens
+            """SELECT screen_id, screen_number, capacity, row_categories, formats FROM screens
                WHERE theater_id = %s ORDER BY screen_number""",
             (theater_id,),
         )
@@ -183,6 +183,7 @@ def list_screens(theater_id):
                 "screen_number": screen["screen_number"],
                 "capacity": screen["capacity"],
                 "rows": seats.row_categories(screen),
+                "formats": formats.split(screen["formats"]),
             }
             for screen in cursor.fetchall()
         ])
@@ -194,15 +195,33 @@ def add_screen(theater_id):
     data = json_body()
     number = integer(data, "screen_number", "Screen number", high=999)
     capacity = integer(data, "capacity", "Capacity", high=seats.MAX_CAPACITY, default=100, required=False)
+    offered = formats.chosen(data["formats"]) if "formats" in data else formats.FORMATS[0]
     with transaction() as cursor:
         require_theater(cursor, theater_id)
         screen_id = insert_unique(
             cursor,
-            "INSERT INTO screens (theater_id, screen_number, capacity, row_categories) VALUES (%s, %s, %s, %s)",
-            (theater_id, number, capacity, "R" * seats.row_count(capacity)),
+            """INSERT INTO screens (theater_id, screen_number, capacity, row_categories, formats)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (theater_id, number, capacity, "R" * seats.row_count(capacity), offered),
             f"Screen number {number} already exists in this theater",
         )
     return jsonify(message="Screen added successfully!", screen_id=screen_id), 201
+
+
+@blueprint.put("/theaters/<int:theater_id>/screens/<int:screen_id>/formats")
+@login_required("agency")
+def set_formats(theater_id, screen_id):
+    """Choose what the screen can show. Shows already scheduled stay as they are."""
+    offered = formats.chosen(json_body().get("formats"))
+    with transaction() as cursor:
+        require_theater(cursor, theater_id)
+        cursor.execute(
+            "SELECT 1 FROM screens WHERE screen_id = %s AND theater_id = %s FOR UPDATE", (screen_id, theater_id)
+        )
+        if not cursor.fetchone():
+            raise ApiError(404, "Screen not found")
+        cursor.execute("UPDATE screens SET formats = %s WHERE screen_id = %s", (offered, screen_id))
+    return jsonify(message="Formats saved.")
 
 
 @blueprint.put("/theaters/<int:theater_id>/screens/<int:screen_id>/rows")
@@ -252,7 +271,7 @@ def delete_screen(theater_id, screen_id):
 def list_screenings():
     with transaction() as cursor:
         cursor.execute(
-            """SELECT scr.screening_id, m.title AS movie_title, s.screen_number, s.capacity, t.theater_id,
+            """SELECT scr.screening_id, m.title AS movie_title, s.screen_number, s.capacity, s.formats, t.theater_id, scr.format, scr.language,
                       t.name AS theater_name, scr.start_time, scr.end_time, scr.price,
                       scr.premium_price, scr.recliner_price, s.row_categories, m.movie_id, m.genre, m.poster_url,
                       (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id) AS sold
@@ -263,7 +282,57 @@ def list_screenings():
                WHERE t.agency_id = %s ORDER BY scr.start_time""",
             (session["agency_id"],),
         )
-        return jsonify([with_seat_types(show) for show in cursor.fetchall()])
+        shows = [with_seat_types(show) for show in cursor.fetchall()]
+    return jsonify([show | {"formats": formats.split(show["formats"])} for show in shows])
+
+
+def lock_screen(cursor, screen_id):
+    """Make schedule changes for a screen take turns, so shows can never overlap."""
+    cursor.execute("SELECT * FROM screens WHERE screen_id = %s FOR UPDATE", (screen_id,))
+    screen = cursor.fetchone()
+    if not screen:
+        raise ApiError(404, "Screen not found")
+    require_theater(cursor, screen["theater_id"])
+    return screen
+
+
+def plan(cursor, data, screen, movie, screening_id=None):
+    """Check the details of a new or changed show on a locked screen."""
+    start = local_datetime(data, "start_time", "Start time")
+    if start <= clock.now():
+        raise ApiError(400, "Start time must be in the future.")
+    end = start + timedelta(minutes=movie["duration_minutes"] or DEFAULT_MOVIE_MINUTES)
+
+    offered = formats.split(screen["formats"])
+    chosen_format = text(data, "format", "Format", required=False) or offered[0]
+    if chosen_format not in offered:
+        raise ApiError(400, f"This screen can show {', '.join(offered)}.")
+
+    types = set(seats.row_categories(screen))
+    details = {
+        "start_time": start,
+        "end_time": end,
+        "price": price(data, "price"),
+        "premium_price": price(data, "premium_price", "The premium price") if "premium" in types else None,
+        "recliner_price": price(data, "recliner_price", "The recliner price") if "recliner" in types else None,
+        "format": chosen_format,
+        "language": text(data, "language", "Language", max_length=50, required=False) or movie["language"],
+    }
+    cursor.execute(
+        """SELECT m.title, scr.start_time, scr.end_time
+           FROM screenings scr JOIN movies m ON scr.movie_id = m.movie_id
+           WHERE scr.screen_id = %s AND scr.start_time < %s AND scr.end_time > %s AND scr.screening_id <> %s
+           LIMIT 1""",
+        (screen["screen_id"], end, start, screening_id or 0),
+    )
+    clash = cursor.fetchone()
+    if clash:
+        raise ApiError(
+            409,
+            f"This screen is showing {clash['title']} from "
+            f"{clash['start_time']:%d/%m/%Y %H:%M} to {clash['end_time']:%H:%M}.",
+        )
+    return details
 
 
 @blueprint.post("/screenings")
@@ -272,55 +341,74 @@ def add_screening():
     data = json_body()
     movie_id = integer(data, "movie_id", "Movie")
     screen_id = integer(data, "screen_id", "Screen")
-    start = local_datetime(data, "start_time", "Start time")
-    ticket_price = price(data, "price")
-    if start <= clock.now():
-        raise ApiError(400, "Start time must be in the future.")
-
     with transaction() as cursor:
-        # Locking the screen first makes schedule changes for it take turns,
-        # so two overlapping shows cannot be added at the same moment.
-        cursor.execute("SELECT * FROM screens WHERE screen_id = %s FOR UPDATE", (screen_id,))
-        screen = cursor.fetchone()
-        if not screen:
-            raise ApiError(404, "Screen not found")
-        require_theater(cursor, screen["theater_id"])
-        types = set(seats.row_categories(screen))
-        extra_prices = [
-            price(data, f"{name}_price", f"The {name} price") if name in types else None
-            for name in ("premium", "recliner")
-        ]
-
+        screen = lock_screen(cursor, screen_id)
         cursor.execute(
-            """SELECT m.duration_minutes FROM movies m JOIN agency_movies am ON m.movie_id = am.movie_id
+            """SELECT m.duration_minutes, m.language FROM movies m JOIN agency_movies am ON m.movie_id = am.movie_id
                WHERE m.movie_id = %s AND am.agency_id = %s""",
             (movie_id, session["agency_id"]),
         )
         movie = cursor.fetchone()
         if not movie:
             raise ApiError(404, "Movie not found in your catalog")
-        end = start + timedelta(minutes=movie["duration_minutes"] or DEFAULT_MOVIE_MINUTES)
-
+        details = plan(cursor, data, screen, movie)
         cursor.execute(
-            """SELECT m.title, scr.start_time, scr.end_time
-               FROM screenings scr JOIN movies m ON scr.movie_id = m.movie_id
-               WHERE scr.screen_id = %s AND scr.start_time < %s AND scr.end_time > %s LIMIT 1""",
-            (screen_id, end, start),
-        )
-        clash = cursor.fetchone()
-        if clash:
-            raise ApiError(
-                409,
-                f"This screen is showing {clash['title']} from "
-                f"{clash['start_time']:%d/%m/%Y %H:%M} to {clash['end_time']:%H:%M}.",
-            )
-        cursor.execute(
-            """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price, premium_price, recliner_price)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-            (movie_id, screen_id, start, end, ticket_price, *extra_prices),
+            """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price, premium_price,
+                                       recliner_price, format, language)
+               VALUES (%(movie_id)s, %(screen_id)s, %(start_time)s, %(end_time)s, %(price)s, %(premium_price)s,
+                       %(recliner_price)s, %(format)s, %(language)s)""",
+            {**details, "movie_id": movie_id, "screen_id": screen_id},
         )
         screening_id = cursor.lastrowid
     return jsonify(message="Screening added successfully!", screening_id=screening_id), 201
+
+
+@blueprint.put("/screenings/<int:screening_id>")
+@login_required("agency")
+def edit_screening(screening_id):
+    """Change when and how a movie is shown, and what it costs from now on."""
+    data = json_body()
+    with transaction() as cursor:
+        cursor.execute("SELECT screen_id FROM screenings WHERE screening_id = %s", (screening_id,))
+        found = cursor.fetchone()
+    if not found:
+        raise ApiError(404, "Screening not found")
+
+    # A new transaction, which locks the screen before the show, as every schedule change does.
+    with transaction() as cursor:
+        screen = lock_screen(cursor, found["screen_id"])
+        cursor.execute("SELECT * FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,))
+        show = cursor.fetchone()
+        if not show:
+            raise ApiError(404, "Screening not found")
+        if show["start_time"] <= clock.now():
+            raise ApiError(409, "This show has already started, so it can no longer be changed.")
+        cursor.execute("SELECT duration_minutes, language FROM movies WHERE movie_id = %s", (show["movie_id"],))
+        details = plan(cursor, data, screen, cursor.fetchone(), screening_id)
+        cursor.execute(
+            """UPDATE screenings SET start_time = %(start_time)s, end_time = %(end_time)s, price = %(price)s,
+                      premium_price = %(premium_price)s, recliner_price = %(recliner_price)s,
+                      format = %(format)s, language = %(language)s
+               WHERE screening_id = %(screening_id)s""",
+            {**details, "screening_id": screening_id},
+        )
+        if details["start_time"] != show["start_time"]:
+            reschedule(cursor, screening_id, show["start_time"], details["start_time"])
+    return jsonify(message="Show changed.")
+
+
+def reschedule(cursor, screening_id, old_start, new_start):
+    """Tell people with tickets, and make people who are still paying look again."""
+    cursor.execute(
+        """UPDATE orders SET rescheduled_from = NULLIF(COALESCE(rescheduled_from, %s), %s)
+           WHERE screening_id = %s""",
+        (old_start, new_start, screening_id),
+    )
+    cursor.execute("DELETE FROM seat_holds WHERE screening_id = %s", (screening_id,))
+    cursor.execute(
+        "UPDATE payments SET status = 'declined' WHERE screening_id = %s AND status = 'pending'", (screening_id,)
+    )
+    cursor.execute("UPDATE payments SET start_time = %s WHERE screening_id = %s", (new_start, screening_id))
 
 
 @blueprint.delete("/screenings/<int:screening_id>")

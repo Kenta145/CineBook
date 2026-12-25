@@ -13,7 +13,7 @@ const movies = [
   movie("Paper Tigers", "Comedy", ["2030-01-01", "2030-01-02"]),
   movie("Untitled", null, ["2030-01-03"]),
 ];
-const none = { search: "", genre: "", language: "", days: null };
+const none = { search: "", genre: "", language: "", format: "", days: null };
 const titles = (filters: object) => filterMovies(movies, { ...none, ...filters }).map((m) => m.title);
 
 describe("filters", () => {
@@ -38,6 +38,12 @@ describe("filters", () => {
   test("only well-filled languages and genres get a row", () => {
     const list = ["Hindi", "Hindi", "Hindi", "Tamil"].map((language) => ({ ...movie("x", "Drama", []), language }));
     expect(themes(list)).toEqual([{ kind: "language", name: "Hindi" }]); // Drama would repeat everything
+  });
+  test("dubbed shows count, and formats can be filtered", () => {
+    const dubbed = { ...movie("Dubbed", null, []), language: "English", languages: ["Hindi", "Tamil"], formats: ["2D", "3D"] };
+    const found = (filters: object) => filterMovies([dubbed as MovieSummary], { ...none, ...filters }).length;
+    expect([found({ language: "Tamil" }), found({ language: "English" })]).toEqual([1, 0]);
+    expect([found({ format: "3D" }), found({ format: "IMAX" }), found({ search: "tamil 3d" })]).toEqual([1, 0, 1]);
   });
   test("choices come from the movies", () => {
     expect(allGenres(movies)).toEqual(["Action", "Comedy", "Drama"]);

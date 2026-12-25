@@ -13,7 +13,7 @@ from cinebook.tickets import new_reference
 
 import mysql.connector
 
-LATEST = 5
+LATEST = 6
 OLD_RUPEES_PER_DOLLAR = 83  # the rate the site used while prices were stored in dollars
 
 
@@ -48,6 +48,8 @@ def migrate(connection):
         add_movie_details(connection)
     if current_version(connection) < 5:
         add_seat_types(connection)
+    if current_version(connection) < 6:
+        add_formats(connection)
 
 
 def prepare(connection):
@@ -223,6 +225,28 @@ def add_seat_types(connection):
                SET b.price = ROUND(o.total / counted.seats, 2)"""
         )
         cursor.execute("INSERT INTO schema_version (version) VALUES (5)")
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+
+
+def add_formats(connection):
+    cursor = connection.cursor(buffered=True)
+    if not exists(cursor, "screens", "formats"):
+        cursor.execute("ALTER TABLE screens ADD COLUMN formats VARCHAR(50) NOT NULL DEFAULT '2D'")
+    if not exists(cursor, "screenings", "format"):
+        cursor.execute(
+            """ALTER TABLE screenings ADD COLUMN format VARCHAR(10) NOT NULL DEFAULT '2D',
+               ADD COLUMN language VARCHAR(50) NULL"""
+        )
+    if not exists(cursor, "orders", "rescheduled_from"):
+        cursor.execute("ALTER TABLE orders ADD COLUMN rescheduled_from DATETIME NULL")
+    connection.commit()
+    connection.start_transaction()
+    try:
+        cursor.execute("UPDATE screenings scr JOIN movies m ON scr.movie_id = m.movie_id SET scr.language = m.language")
+        cursor.execute("INSERT INTO schema_version (version) VALUES (6)")
         connection.commit()
     except BaseException:
         connection.rollback()

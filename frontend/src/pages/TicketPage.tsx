@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { Calendar, Clock, MapPin, Printer } from "lucide-react";
+import { Calendar, Clapperboard, Clock, MapPin, Printer } from "lucide-react";
 import { Link, useLocation, useParams } from "react-router";
 import { queries } from "../api";
 import { Button } from "../components/button";
 import { Card } from "../components/card";
-import { Fact, SeatChips } from "../components/facts";
-import { longDate, rupees, time } from "../format";
+import { Fact, NewTime, SeatChips } from "../components/facts";
+import { longDate, nowInIndia, rupees, time, version } from "../format";
 import { groupSeats, SEAT_TYPES } from "../seats";
 import { Loaded, PageTitle } from "../ui";
 
@@ -33,9 +33,11 @@ export function TicketPage() {
               </div>
               <div className="min-w-0 flex-1 space-y-5 p-6">
                 <h2 className="text-2xl font-bold text-balance">{ticket.movie_title}</h2>
+                {ticket.end_time > nowInIndia() && <NewTime booking={ticket} />}
                 <div className="space-y-2 text-muted-foreground print:text-black">
                   <Fact icon={Calendar}>{longDate(ticket.start_time)}</Fact>
                   <Fact icon={Clock}>{time(ticket.start_time)}</Fact>
+                  <Fact icon={Clapperboard}>{version(ticket)}</Fact>
                   <Fact icon={MapPin}>
                     {ticket.theater_name}, screen {ticket.screen_number}
                     <br />

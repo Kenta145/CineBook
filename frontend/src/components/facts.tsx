@@ -1,6 +1,7 @@
-import type { LucideIcon } from "lucide-react";
+import { CalendarClock, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { rupees } from "../format";
+import type { Booking } from "../api";
+import { dateAndTime, rupees } from "../format";
 import { type Group, SEAT_TYPES } from "../seats";
 
 /** A detail with its icon, such as a place or a time. */
@@ -32,3 +33,14 @@ export const Bill = ({ groups }: { groups: Group[] }) => (
     ))}
   </ul>
 );
+
+/** Tells someone that their show has moved. There is no email, so this has to be hard to miss. */
+export const NewTime = ({ booking }: { booking: Booking }) =>
+  booking.rescheduled_from && (
+    <p className="flex items-start gap-2 rounded-md bg-alarm-soft px-4 py-3 text-sm text-alarm print:text-black">
+      <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <span>
+        <strong>New time: {dateAndTime(booking.start_time)}.</strong> You booked it for {dateAndTime(booking.rescheduled_from)}.
+      </span>
+    </p>
+  );

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Film } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import { type Movie, type MovieSummary, queries } from "../api";
+import { FORMATS, type Movie, type MovieSummary, queries } from "../api";
 import { useCity, useCityName } from "../city";
 import { Button } from "../components/button";
 import { Featured, FeaturedLoading } from "../components/featured";
@@ -37,12 +37,15 @@ export function MoviesPage() {
     search: read("q"),
     genre: read("genre"),
     language: read("language"),
+    format: read("format"),
     days: datesFor(read("day")),
   };
   const view = read("view"); // "now" or "soon" after pressing See all
-  const browsing = !view && !filters.search && !filters.genre && !filters.language && !filters.days;
+  const browsing = !view && !filters.search && !filters.genre && !filters.language && !filters.format && !filters.days;
   // Keep a chosen genre visible even when this city has nothing for it.
   const genres = [...new Set([...allGenres([...now, ...soon]), filters.genre])].filter(Boolean).sort();
+  // Almost every movie has 2D shows, so only the others help to choose.
+  const formats = FORMATS.filter((name) => name !== "2D" && (filters.format === name || now.some((m) => m.formats.includes(name))));
 
   return (
     <>
@@ -55,7 +58,7 @@ export function MoviesPage() {
       <div className="container mx-auto space-y-10 px-4 py-6 md:space-y-14 md:py-8">
         <div className="space-y-4">
           <SearchBox className="md:hidden" />
-          <FilterBar day={read("day")} genre={filters.genre} days={allDays(now)} genres={genres} set={set} />
+          <FilterBar day={read("day")} genre={filters.genre} days={allDays(now)} genres={genres} format={filters.format} formats={formats} set={set} />
         </div>
         {nowShowing.isPending ? (
           <MovieRowLoading />
@@ -67,8 +70,8 @@ export function MoviesPage() {
               ) : (
                 <Results
                   now={view === "soon" ? [] : filterMovies(now, filters)}
-                  // Days belong to shows, which upcoming movies do not have yet.
-                  soon={view === "now" || filters.days ? [] : filterMovies(soon, filters)}
+                  // Days and formats belong to shows, which upcoming movies do not have yet.
+                  soon={view === "now" || filters.days || filters.format ? [] : filterMovies(soon, filters)}
                   days={filters.days}
                 />
               )
@@ -98,7 +101,7 @@ function Rows({ now, soon, cityName }: { now: MovieSummary[]; soon: Movie[]; cit
           key={kind + name}
           title={kind === "language" ? `In ${name}` : name}
           all={`/?${kind}=${encodeURIComponent(name)}`}
-          movies={filterMovies(now, { search: "", genre: "", language: "", days: null, [kind]: name })}
+          movies={filterMovies(now, { search: "", genre: "", language: "", format: "", days: null, [kind]: name })}
         />
       ))}
     </>

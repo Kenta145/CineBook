@@ -1,13 +1,17 @@
 import type { Movie } from "./api";
 import { addDays, nowInIndia } from "./format";
 
-export type Filters = { search: string; genre: string; language: string; days: string[] | null };
+export type Filters = { search: string; genre: string; language: string; format: string; days: string[] | null };
 
 export const genresOf = (movie: { genre: string | null }) =>
   (movie.genre ?? "")
     .split(/[,/|]/)
     .map((genre) => genre.trim())
     .filter(Boolean);
+
+/** The languages on sale, or the movie's own while it has no shows. */
+export const languagesOf = (movie: Movie & { languages?: string[] }) =>
+  movie.languages?.length ? movie.languages : movie.language ? [movie.language] : [];
 
 export const allGenres = (movies: Movie[]) => [...new Set(movies.flatMap(genresOf))].sort();
 
@@ -26,17 +30,18 @@ export function datesFor(choice: string, today = nowInIndia().slice(0, 10)): str
   return [saturday, addDays(saturday, 1)];
 }
 
-export function filterMovies<M extends Movie & { show_dates?: string[] }>(
+export function filterMovies<M extends Movie & { show_dates?: string[]; languages?: string[]; formats?: string[] }>(
   movies: M[],
-  { search, genre, language, days }: Filters,
+  { search, genre, language, format, days }: Filters,
 ): M[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return movies.filter((movie) => {
-    const text = `${movie.title} ${movie.genre ?? ""} ${movie.language ?? ""}`.toLowerCase();
+    const text = `${movie.title} ${movie.genre ?? ""} ${languagesOf(movie).join(" ")} ${movie.formats?.join(" ") ?? ""}`.toLowerCase();
     return (
       words.every((word) => text.includes(word)) &&
       (!genre || genresOf(movie).includes(genre)) &&
-      (!language || movie.language === language) &&
+      (!language || languagesOf(movie).includes(language)) &&
+      (!format || movie.formats?.includes(format)) &&
       (!days || days.some((day) => movie.show_dates?.includes(day)))
     );
   });
@@ -53,7 +58,7 @@ export function themes(movies: Movie[], enough = 3): { kind: "language" | "genre
       .map(([name]) => name);
   };
   return [
-    ...count(movies.flatMap((movie) => movie.language ?? [])).map((name) => ({ kind: "language" as const, name })),
+    ...count(movies.flatMap(languagesOf)).map((name) => ({ kind: "language" as const, name })),
     ...count(movies.flatMap(genresOf)).map((name) => ({ kind: "genre" as const, name })),
   ];
 }

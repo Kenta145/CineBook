@@ -206,7 +206,7 @@ test("search and filters narrow the list, and stay after a refresh", async () =>
   await page.reload();
   await page.getByText("3 movies found").waitFor();
   await page.getByRole("searchbox").fill("hindi");
-  await page.getByText("1 movie found").waitFor();
+  await page.getByText("2 movies found").waitFor(); // one of them dubbed
   await page.getByRole("searchbox").fill("zzz");
   await page.getByText("No movie matches").waitFor();
   await page.getByRole("link", { name: "All movies" }).click();
@@ -276,6 +276,23 @@ describe("home page", () => {
     await page.getByRole("region", { name: "Now showing" }).waitFor();
     await page.getByRole("button", { name: "This weekend" }).click();
     await page.waitForURL("**/?day=weekend");
+  });
+
+  test("formats and languages narrow movies and showtimes", async () => {
+    const page = await open("/");
+    await page.getByRole("button", { name: "IMAX", exact: true }).click();
+    await page.getByText(/movies? found$/).waitFor();
+    await page.locator(".movie-card").first().click();
+    const versions = page.getByRole("group", { name: "Format and language" });
+    const choice = versions.getByRole("button", { name: /^IMAX/ }).first();
+    const name = (await choice.innerText()).trim();
+    await choice.click();
+    await versions.getByRole("button", { name, pressed: true }).waitFor();
+    const times = await page.locator("[data-testid=showtime]").allInnerTexts();
+    assert.ok(times.length > 0 && times.every((text) => text.includes(name)), times.join(" | "));
+    await page.locator("[data-testid=showtime]").first().click();
+    await page.getByRole("heading", { name: "Select your seats" }).waitFor();
+    await page.getByText(name, { exact: true }).waitFor();
   });
 
   test("theaters follow the city, and the footer changes it", async () => {
@@ -352,15 +369,18 @@ describe("agency", () => {
     await panel.getByRole("button", { name: "Add screen" }).click();
     await panel.getByText("Screen 1, 35 seats").waitFor();
     // Rows A to D: make the last one recliners.
-    await panel.getByRole("button", { name: /^Seat types of screen 1/ }).click();
+    await panel.getByRole("button", { name: /^Edit screen 1/ }).click();
     dialog = page.getByRole("dialog");
     await dialog.getByLabel("From row").selectOption("D");
     await dialog.getByLabel("Type").selectOption("Recliner");
     await dialog.getByRole("button", { name: "Apply" }).click();
     await dialog.getByText("30 regular, 5 recliner").waitFor();
-    await dialog.getByRole("button", { name: "Save seat types" }).click();
+    await dialog.getByRole("checkbox", { name: "2D" }).uncheck();
+    await dialog.getByRole("checkbox", { name: "IMAX" }).check();
+    await dialog.getByRole("button", { name: "Save screen" }).click();
     await dialog.waitFor({ state: "detached" });
     await panel.getByText("30 regular, 5 recliner").waitFor();
+    await panel.getByText("IMAX", { exact: true }).waitFor();
     assert.equal(await panel.getByLabel("Screen number").inputValue(), "2");
 
     await page.getByRole("link", { name: "Movies" }).click();
@@ -379,6 +399,7 @@ describe("agency", () => {
       await dialog.getByLabel("Theater").selectOption({ label: `${theater}, Pune` });
       await dialog.getByLabel("Screen").selectOption({ label: "Screen 1, 35 seats" });
       await dialog.getByLabel("Starts").fill("2035-05-05T18:30");
+      await dialog.getByLabel("Language").fill("Tamil");
       await dialog.getByLabel("Regular").fill("250");
       assert.equal(await dialog.getByLabel("Premium").count(), 0, "this screen has no premium seats");
       await dialog.getByLabel("Recliner").fill("600");
@@ -387,7 +408,7 @@ describe("agency", () => {
     await addShow();
     const show = page.locator("[data-testid=show]", { hasText: theater });
     await show.waitFor();
-    assert.match(await show.innerText(), /6:30\spm[\s\S]*₹250 \/ ₹600/i);
+    assert.match(await show.innerText(), /6:30\spm[\s\S]*IMAX, Tamil[\s\S]*₹250 \/ ₹600/i);
     await dialog.waitFor({ state: "detached" });
     await addShow();
     await dialog.getByRole("alert").getByText("This screen is showing").waitFor();
@@ -404,7 +425,7 @@ describe("agency", () => {
     assert.deepEqual(page.problems, []);
   });
 
-  test("a sale appears in the report, and deleting the show tells the customer", async () => {
+  test("a sale appears in the report, and the customer sees when the show moves or is deleted", async () => {
     const page = await open("/manage", { as: "agency" });
     const customer = await open("/", { as: "user" });
     const send = (target, method, path, body) =>
@@ -433,6 +454,23 @@ describe("agency", () => {
     assert.match(await row.innerText(), /2\s+₹550/);
     await page.locator("[data-testid=chart-day]").last().hover();
     await page.locator("figcaption", { hasText: /tickets?$/ }).waitFor();
+
+    await page.goto(`${SITE}/manage/shows`);
+    await page.getByRole("button", { name: new RegExp(`^Edit ${title}`) }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("2 seats sold").waitFor();
+    assert.equal(await dialog.getByLabel("Regular").inputValue(), "275.00");
+    await dialog.getByLabel("Starts").fill(start_time.replace("T10:00", "T14:15"));
+    await dialog.getByLabel("Format").selectOption("3D");
+    await dialog.getByLabel("Language").fill("Tamil");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.waitFor({ state: "detached" });
+    const moved = await page.locator("[data-testid=show]", { hasText: title }).innerText();
+    assert.match(moved, /2:15\spm[\s\S]*3D, Tamil[\s\S]*2 of/i);
+    await customer.goto(`${SITE}/tickets`);
+    const ticket = customer.locator("[data-testid=booking]", { hasText: title });
+    await ticket.waitFor();
+    assert.match(await ticket.innerText(), /New time: [^.]*2:15\spm\. You booked it for [^.]*10:00\sam[\s\S]*3D, Tamil[\s\S]*₹550/i);
 
     await send(page, "DELETE", `/agency/screenings/${screening_id}`);
     await send(page, "DELETE", `/agency/movies/${movie_id}`);
@@ -549,9 +587,13 @@ describe("accessibility and phone layout", () => {
   check("agency shows", "/manage/shows", { as: "agency" });
   check("agency theaters", "/manage/theaters", { as: "agency" });
   check("agency movies", "/manage/movies", { as: "agency" });
-  check("seat types dialog", "/manage/theaters", { as: "agency" }, async (page) => {
-    await page.getByRole("button", { name: /^Seat types/ }).first().click();
-    await page.getByRole("button", { name: "Save seat types" }).waitFor();
+  check("edit screen dialog", "/manage/theaters", { as: "agency" }, async (page) => {
+    await page.getByRole("button", { name: /^Edit screen/ }).first().click();
+    await page.getByRole("button", { name: "Save screen" }).waitFor();
+  });
+  check("edit show dialog", "/manage/shows", { as: "agency" }, async (page) => {
+    await page.locator("[data-testid=show]").getByRole("button", { name: /^Edit/ }).first().click();
+    await page.getByRole("button", { name: "Save changes" }).waitFor();
   });
   check("add show dialog", "/manage/shows", { as: "agency" }, (page) => page.getByRole("button", { name: "Add show" }).click());
   check("checkout", "/", { as: "user" }, async (page) => {

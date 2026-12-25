@@ -33,11 +33,13 @@ type FilterBarProps = {
   genre: string;
   days: string[];
   genres: string[];
+  format: string;
+  formats: string[];
   set: (name: string, value: string) => void;
 };
 
-/** Day and genre buttons. Pressing a chosen one again clears it. */
-export function FilterBar({ day, genre, days, genres, set }: FilterBarProps) {
+/** Day, format and genre buttons. Pressing a chosen one again clears it. */
+export function FilterBar({ day, genre, days, genres, format, formats, set }: FilterBarProps) {
   const otherDay = day && !QUICK_DAYS.some(([value]) => value === day) ? day : "";
   const dates = otherDay && !days.includes(otherDay) ? [otherDay, ...days] : days;
   return (
@@ -65,8 +67,13 @@ export function FilterBar({ day, genre, days, genres, set }: FilterBarProps) {
           </select>
         </span>
       </Chips>
-      {genres.length > 0 && (
-        <Chips label="Genre">
+      {genres.length + formats.length > 0 && (
+        <Chips label="Genre and format">
+          {formats.map((name) => (
+            <Chip key={name} chosen={format === name} onChoose={() => set("format", format === name ? "" : name)}>
+              {name}
+            </Chip>
+          ))}
           {genres.map((name) => {
             const Icon = genreIcon(name);
             return (

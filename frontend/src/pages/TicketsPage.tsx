@@ -7,9 +7,9 @@ import { cn } from "../cn";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Card } from "../components/card";
-import { Fact, SeatChips } from "../components/facts";
+import { Fact, NewTime, SeatChips } from "../components/facts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/tabs";
-import { dateAndTime, longDate, nowInIndia, plural, rupees, time } from "../format";
+import { dateAndTime, longDate, nowInIndia, plural, rupees, time, version } from "../format";
 import { Poster } from "../Poster";
 import { ConfirmButton, Loaded, PageTitle } from "../ui";
 
@@ -115,11 +115,12 @@ function BookingCard({ booking, now }: { booking: Booking; now: string }) {
                 {booking.checked_in_at ? "Used" : isPast ? "Past" : "Upcoming"}
               </Badge>
             </div>
+            {!isPast && <NewTime booking={booking} />}
             <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
               <Fact icon={MapPin}>{booking.theater_name}</Fact>
               <Fact icon={Calendar}>{longDate(booking.start_time)}</Fact>
               <Fact icon={Clock}>{time(booking.start_time)}</Fact>
-              <Fact icon={Ticket}>Screen {booking.screen_number}</Fact>
+              <Fact icon={Ticket}>Screen {booking.screen_number}, {version(booking)}</Fact>
             </div>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-1.5">

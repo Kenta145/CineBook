@@ -34,12 +34,12 @@ COMING_SOON = [
     ("The Clockmaker of Pune", "Mystery", "Marathi", 119, "Every clock he repairs stops at the same minute.", 48),
     ("Signal Lost", "Sci-Fi", "English", 131, "A lunar relay station starts answering questions nobody asked.", 75),
 ]
-# name, address, city, seats on each screen
+# name, address, city, seats and formats of each screen
 THEATERS = [
-    ("Galaxy Bandra", "Hill Road, Bandra West", "Mumbai", (80, 45)),
-    ("Galaxy Saket", "Press Enclave Marg, Saket", "Delhi", (100,)),
-    ("Galaxy Powai", "Central Avenue, Powai", "Mumbai", (70,)),
-    ("Galaxy Park Street", "Park Street", "Kolkata", (60,)),
+    ("Galaxy Bandra", "Hill Road, Bandra West", "Mumbai", ((80, "2D,3D"), (45, "2D"))),
+    ("Galaxy Saket", "Press Enclave Marg, Saket", "Delhi", ((100, "2D,IMAX"),)),
+    ("Galaxy Powai", "Central Avenue, Powai", "Mumbai", ((70, "2D,3D"),)),
+    ("Galaxy Park Street", "Park Street", "Kolkata", ((60, "2D"),)),
 ]
 START_HOURS = (11, 15, 19)
 DAYS = 7
@@ -72,7 +72,7 @@ def seed():
                 title, genre, language, minutes, description,
             )
             insert("INSERT INTO agency_movies (agency_id, movie_id) VALUES (%s, %s)", agency_id, movie_id)
-            movies.append((movie_id, minutes))
+            movies.append((movie_id, minutes, language))
 
         for title, genre, language, minutes, description, days in COMING_SOON:
             movie_id = insert(
@@ -95,25 +95,29 @@ def seed():
                 "INSERT INTO theaters (name, address, city_id, agency_id) VALUES (%s, %s, %s, %s)",
                 name, address, cursor.fetchone()["city_id"], agency_id,
             )
-            for number, capacity in enumerate(screens, 1):
+            for number, (capacity, offered) in enumerate(screens, 1):
                 # The last row has recliners, and the two in front of it are premium.
                 rows = "R" * (seats.row_count(capacity) - 3) + "PPL"
                 screen_id = insert(
-                    "INSERT INTO screens (theater_id, screen_number, capacity, row_categories) VALUES (%s, %s, %s, %s)",
-                    theater_id, number, capacity, rows,
+                    """INSERT INTO screens (theater_id, screen_number, capacity, row_categories, formats)
+                       VALUES (%s, %s, %s, %s, %s)""",
+                    theater_id, number, capacity, rows, offered,
                 )
                 for day in range(DAYS):
                     for hour in START_HOURS:
-                        movie_id, minutes = movies[turn % len(movies)]
+                        movie_id, minutes, original = movies[turn % len(movies)]
                         turn += 1
                         start = datetime.combine(tomorrow + timedelta(days=day), time(hour))
-                        price = 200 + 50 * number
+                        # One later show a day uses the better format, and English movies are also shown dubbed.
+                        show_format = offered.split(",")[-1] if hour == START_HOURS[1 + day % 2] else "2D"
+                        language = "Hindi" if original == "English" and turn // len(movies) % 2 else original
+                        price = (200 if show_format == "2D" else 280) + 50 * number
                         screening_id = insert(
                             """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price,
-                                                       premium_price, recliner_price)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                                                       premium_price, recliner_price, format, language)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                             movie_id, screen_id, start, start + timedelta(minutes=minutes), price,
-                            price + 100, price + 250,
+                            price + 100, price + 250, show_format, language,
                         )
                         count = turn * 7 % 5  # from none to four seats, in the middle of the hall
                         if count:

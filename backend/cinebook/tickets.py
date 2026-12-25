@@ -33,8 +33,8 @@ def create(cursor, user_id, screening_id, seat_details, total):
 def find(cursor, condition, *values):
     """Bookings matching a condition on o (order), scr, m, s or t, newest first."""
     cursor.execute(
-        f"""SELECT o.order_id, o.reference, o.total, o.created_at, o.checked_in_at,
-                   scr.screening_id, scr.start_time, scr.end_time, s.screen_number,
+        f"""SELECT o.order_id, o.reference, o.total, o.created_at, o.checked_in_at, o.rescheduled_from,
+                   scr.screening_id, scr.start_time, scr.end_time, scr.format, scr.language, s.screen_number,
                    scr.movie_id, m.title AS movie_title, m.genre, m.poster_url,
                    t.name AS theater_name, t.address AS theater_address
             FROM orders o

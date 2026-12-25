@@ -74,6 +74,7 @@ CREATE TABLE screens (
     screen_number INT NOT NULL,
     capacity INT DEFAULT 100,
     row_categories VARCHAR(100) NOT NULL, -- a letter per row from the front: R regular, P premium, L recliner
+    formats VARCHAR(50) NOT NULL DEFAULT '2D', -- what the screen can show, like 2D,3D
     FOREIGN KEY (theater_id) REFERENCES theaters(theater_id),
     UNIQUE (theater_id, screen_number) -- A screen number is unique within a theater
 );
@@ -110,6 +111,8 @@ CREATE TABLE screenings (
     price DECIMAL(10, 2) NOT NULL, -- rupees, for regular seats
     premium_price DECIMAL(10, 2) NULL, -- without one, premium seats cost the regular price
     recliner_price DECIMAL(10, 2) NULL,
+    format VARCHAR(10) NOT NULL DEFAULT '2D',
+    language VARCHAR(50) NULL, -- spoken in this show, which can be a dubbed version
     FOREIGN KEY (movie_id) REFERENCES movies(movie_id),
     FOREIGN KEY (screen_id) REFERENCES screens(screen_id),
     INDEX (screen_id, start_time), -- finds clashes on a screen
@@ -125,6 +128,7 @@ CREATE TABLE orders (
     total DECIMAL(12, 2) NOT NULL, -- rupees, as charged at the time
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     checked_in_at DATETIME NULL, -- when the ticket was used at the door
+    rescheduled_from DATETIME NULL, -- the time it was bought for, if the show has moved since
     FOREIGN KEY (user_id) REFERENCES users(user_id),
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE CASCADE
 );
@@ -181,4 +185,4 @@ CREATE TABLE payments (
 
 -- Lets backend/migrate.py know what an existing database still needs
 CREATE TABLE schema_version (version INT NOT NULL);
-INSERT INTO schema_version (version) VALUES (5);
+INSERT INTO schema_version (version) VALUES (6);

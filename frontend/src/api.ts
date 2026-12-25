@@ -15,13 +15,22 @@ export type Movie = {
   banner_url: string | null;
   language: string | null;
 };
-export type MovieSummary = Movie & { show_dates: string[]; from_price: string };
+export type MovieSummary = Movie & {
+  show_dates: string[];
+  from_price: string;
+  languages: string[]; // of the shows on sale, which can be dubbed
+  formats: Format[];
+};
+
+export type Format = "2D" | "3D" | "IMAX" | "4DX";
+export const FORMATS: Format[] = ["2D", "3D", "IMAX", "4DX"];
+export type Version = { format: Format; language: string | null };
 
 export type SeatType = "regular" | "premium" | "recliner";
 export type Prices = Partial<Record<SeatType, string>>; // only the types the screen has
 export type SeatDetail = { seat: string; category: SeatType; price: string };
 
-export type Show = {
+export type Show = Version & {
   movie_id: number;
   screening_id: number;
   start_time: string;
@@ -39,10 +48,11 @@ export type MovieDetails = Movie & { screenings: (Show & { seats_left: number; f
 export type ShowDetails = Show & { movie_title: string; genre: string | null; poster_url: string | null };
 export type SeatStatus = { booked: string[]; held: string[]; yours: string[]; seconds_left: number };
 
-export type Booking = {
+export type Booking = Version & {
   reference: string;
   total: string;
   checked_in_at: string | null;
+  rescheduled_from: string | null; // the time it was bought for, if the show has moved
   movie_id: number;
   genre: string | null;
   screening_id: number;
@@ -77,7 +87,7 @@ export type Sales = {
   days: SalesDay[];
   movies: { title: string; tickets: number; revenue: string }[];
   categories: { category: SeatType; tickets: number; revenue: string }[];
-  upcoming: Omit<AgencyShow, "end_time" | "prices" | "movie_id" | "genre" | "poster_url">[];
+  upcoming: Omit<AgencyShow, "end_time" | "prices" | "format" | "language" | "formats" | "movie_id" | "genre" | "poster_url">[];
   upcoming_count: number;
   occupancy: number;
   recent: {
@@ -94,8 +104,9 @@ export type TheaterListing = Theater & {
   movies: (Pick<Movie, "movie_id" | "title" | "genre" | "poster_url"> & { next_show: string })[];
 };
 export type Theater = { theater_id: number; name: string; address: string; city_name: string };
-export type Screen = { screen_id: number; screen_number: number; capacity: number; rows: SeatType[] };
-export type AgencyShow = {
+export type Screen = { screen_id: number; screen_number: number; capacity: number; rows: SeatType[]; formats: Format[] };
+export type AgencyShow = Version & {
+  formats: Format[]; // what its screen can show
   screening_id: number;
   movie_title: string;
   screen_number: number;

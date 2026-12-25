@@ -73,7 +73,7 @@ export function Featured({ movies }: { movies: MovieSummary[] }) {
                   </p>
                   <h2 className="mb-4 text-4xl font-bold tracking-tight text-balance md:text-5xl lg:text-6xl">{movie.title}</h2>
                   <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-                    {[movie.duration_minutes && `${movie.duration_minutes} min`, movie.genre, movie.language].filter(Boolean).map((fact) => (
+                    {[movie.duration_minutes && `${movie.duration_minutes} min`, movie.genre, movie.languages.join(", ")].filter(Boolean).map((fact) => (
                       <span key={fact} className="rounded-md bg-white/15 px-2.5 py-1 font-medium">{fact}</span>
                     ))}
                   </p>

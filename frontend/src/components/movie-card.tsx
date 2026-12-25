@@ -1,6 +1,7 @@
 import { Clock } from "lucide-react";
 import { Link } from "react-router";
 import type { Movie, MovieSummary } from "../api";
+import { languagesOf } from "../filters";
 import { dayMonth, rupees } from "../format";
 import { Poster } from "../Poster";
 import { Badge } from "./badge";
@@ -10,6 +11,8 @@ const GRID = "grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4 xl:g
 /** `days` are the dates being browsed, so the card opens on one that has a show. */
 export function MovieCard({ movie, days }: { movie: Movie | MovieSummary; days?: string[] | null }) {
   const onSale = "from_price" in movie;
+  const languages = languagesOf(movie);
+  const special = onSale ? movie.formats.filter((format) => format !== "2D") : [];
   const day = onSale && days?.find((date) => movie.show_dates.includes(date));
   return (
     <Link
@@ -31,6 +34,11 @@ export function MovieCard({ movie, days }: { movie: Movie | MovieSummary; days?:
           </span>
         </div>
         {/* Placed by a wrapper, because the badge's hover effect sets its own position. */}
+        {special.length > 0 && (
+          <div className="absolute top-2 left-2 flex gap-1">
+            {special.map((format) => <Badge key={format} className="bg-black/75 text-white">{format}</Badge>)}
+          </div>
+        )}
         {!onSale && (
           <div className="absolute top-2 left-2">
             <Badge className="bg-amber-400 text-black">Coming soon</Badge>
@@ -49,7 +57,11 @@ export function MovieCard({ movie, days }: { movie: Movie | MovieSummary; days?:
           )}
         </p>
         <p className="mt-auto flex flex-wrap items-center justify-between gap-1 pt-3 text-xs md:text-sm">
-          {movie.language ? <Badge variant="outline" className="px-2">{movie.language}</Badge> : <span />}
+          {languages.length > 0 ? (
+            <Badge variant="outline" className="px-2">{languages.length > 2 ? `${languages.length} languages` : languages.join(", ")}</Badge>
+          ) : (
+            <span />
+          )}
           <span className="font-semibold">
             {onSale ? `From ${rupees(movie.from_price)}` : movie.release_date && dayMonth(movie.release_date)}
           </span>

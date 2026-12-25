@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 
-from . import clock, seats
+from . import clock, formats, seats
 from .db import transaction
 from .errors import ApiError
 
@@ -8,7 +8,7 @@ blueprint = Blueprint("public", __name__)
 
 SHOWS = """
     SELECT scr.movie_id, scr.screening_id, scr.start_time, scr.end_time, scr.price,
-           scr.premium_price, scr.recliner_price,
+           scr.premium_price, scr.recliner_price, scr.format, scr.language,
            s.screen_id, s.screen_number, s.capacity, s.row_categories,
            t.theater_id, t.name AS theater_name, t.address AS theater_address,
            c.name AS city_name
@@ -72,6 +72,18 @@ def movies():
             days.setdefault(row["movie_id"], []).append(row)
         if not days:
             return jsonify([])
+        # Shows can be dubbed, so the languages on sale come from them.
+        cursor.execute(
+            f"""SELECT DISTINCT scr.movie_id, scr.language, scr.format
+                FROM screenings scr
+                JOIN screens s ON scr.screen_id = s.screen_id
+                JOIN theaters t ON s.theater_id = t.theater_id
+                WHERE {condition}""",
+            values,
+        )
+        versions = {}
+        for row in cursor.fetchall():
+            versions.setdefault(row["movie_id"], []).append(row)
         placeholders = ", ".join(["%s"] * len(days))
         cursor.execute(f"SELECT * FROM movies WHERE movie_id IN ({placeholders}) ORDER BY title", tuple(days))
         found = cursor.fetchall()
@@ -79,6 +91,9 @@ def movies():
         shows = days[movie["movie_id"]]
         movie["show_dates"] = [show["day"] for show in shows]
         movie["from_price"] = min(show["price"] for show in shows)
+        on_sale = versions.get(movie["movie_id"], [])
+        movie["languages"] = sorted({row["language"] for row in on_sale if row["language"]})
+        movie["formats"] = [name for name in formats.FORMATS if any(row["format"] == name for row in on_sale)]
     return jsonify(found)
 
 

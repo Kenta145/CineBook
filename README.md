@@ -62,6 +62,8 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Movie cards with posters and genres
 - Detailed movie pages with showtime selection
 - Regular, premium and recliner seats, each with its own price
+- Shows in 2D, 3D, IMAX and 4DX, and in different languages
+- A notice under My tickets when a show moves
 - Seats held for 5 minutes during checkout
 - Simulated payments, with refunds shown under My tickets
 - One booking for up to 10 seats, with a QR code ticket
@@ -74,7 +76,8 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Screen management inside theaters
 - Movie catalog management
 - A seat type for every row of a screen
-- Screening scheduling and deletion
+- The formats each screen can show
+- Screening scheduling, editing and deletion
 - Sales report by day and movie, and how full the next shows are
 - Ticket checks at the door, by number or barcode scanner
 
@@ -176,6 +179,8 @@ All addresses start with `/api`. Some of the core ones:
 - `GET /user/refunds`
 - `GET /agency/sales?days=30`
 - `PUT /agency/theaters/<id>/screens/<id>/rows`
+- `PUT /agency/theaters/<id>/screens/<id>/formats`
+- `PUT /agency/screenings/<id>`
 - `POST /agency/check-in`
 - `GET /user/bookings`
 

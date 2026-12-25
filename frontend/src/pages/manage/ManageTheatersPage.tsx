@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Monitor, Plus, Store, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { post, queries, remove, type Screen, type Theater } from "../../api";
-import { SeatTypesButton } from "../../components/seat-types";
+import { EditScreenButton } from "../../components/screen-editor";
 import { plural } from "../../format";
 import { countTypes } from "../../seats";
 import { AgencyHeader, Nothing } from "../../components/agency-page";
@@ -76,8 +76,9 @@ function TheaterCard({ theater }: { theater: Theater }) {
                     <div className="min-w-0 flex-1">
                       <p>Screen {screen.screen_number}, {plural(screen.capacity, "seat")}</p>
                       <p className="text-sm text-muted-foreground">{countTypes(screen.capacity, screen.rows)}</p>
+                      <p className="text-sm text-muted-foreground">{screen.formats.join(", ")}</p>
                     </div>
-                    <SeatTypesButton url={`${url}/screens/${screen.screen_id}/rows`} screen={screen} where={theater.name} />
+                    <EditScreenButton url={`${url}/screens/${screen.screen_id}`} screen={screen} where={theater.name} />
                     <ConfirmButton
                       label={<Trash2 aria-hidden="true" />}
                       name={`Delete screen ${screen.screen_number} at ${theater.name}`}
