@@ -1,0 +1,135 @@
+"""Payments. The provider is simulated: no money moves and no card is asked for.
+
+The steps are the ones a real provider needs, so one can replace the simulation:
+start a payment for the held seats, send the customer to pay, and turn the
+payment into a booking once the provider reports that it succeeded. With a real
+provider, simulate() becomes the handler for its signed notification, and
+tickets.refund() also has to ask the provider to send the money back.
+"""
+from flask import Blueprint, jsonify, session
+
+from . import clock, seats, tickets
+from .auth import login_required
+from .bookings import claim
+from .db import transaction
+from .errors import ApiError
+from .validation import integer, json_body
+
+blueprint = Blueprint("payments", __name__)
+
+
+def describe(payment):
+    fields = ("reference", "screening_id", "status", "amount", "movie_title", "theater_name", "start_time")
+    return {**{name: payment[name] for name in fields}, "seats": payment["seats"].split(",")}
+
+
+def find(cursor, reference, lock=False):
+    cursor.execute(
+        "SELECT * FROM payments WHERE reference = %s AND user_id = %s" + (" FOR UPDATE" if lock else ""),
+        (reference, session["user_id"]),
+    )
+    payment = cursor.fetchone()
+    if not payment:
+        raise ApiError(404, "Payment not found")
+    return payment
+
+
+@blueprint.post("/payments")
+@login_required("user")
+def start_payment():
+    screening_id = integer(json_body(), "screening_id", "Showtime")
+    reference = tickets.new_reference("PY")
+    with transaction() as cursor:
+        cursor.execute(
+            "SELECT seat_number FROM seat_holds WHERE screening_id = %s AND user_id = %s AND expires_at > %s",
+            (screening_id, session["user_id"], clock.now()),
+        )
+        held = seats.in_order(row["seat_number"] for row in cursor.fetchall())
+        if not held:
+            raise ApiError(409, "Your seats are no longer held. Please choose them again.")
+        cursor.execute(
+            """INSERT INTO payments (reference, user_id, screening_id, amount, seats, movie_title,
+                                     theater_name, start_time, created_at)
+               SELECT %s, %s, scr.screening_id, scr.price * %s, %s, m.title, t.name, scr.start_time, %s
+               FROM screenings scr
+               JOIN movies m ON scr.movie_id = m.movie_id
+               JOIN screens s ON scr.screen_id = s.screen_id
+               JOIN theaters t ON s.theater_id = t.theater_id
+               WHERE scr.screening_id = %s""",
+            (reference, session["user_id"], len(held), ",".join(held), clock.now(), screening_id),
+        )
+        payment = find(cursor, reference)
+    return jsonify(describe(payment)), 201
+
+
+@blueprint.get("/payments/<reference>")
+@login_required("user")
+def payment_details(reference):
+    with transaction() as cursor:
+        return jsonify(describe(find(cursor, reference)))
+
+
+@blueprint.post("/payments/<reference>/simulate")
+@login_required("user")
+def simulate(reference):
+    """Stands in for the provider reporting how the payment went."""
+    outcome = json_body().get("outcome")
+    if outcome not in ("approve", "decline"):
+        raise ApiError(400, "Outcome must be approve or decline.")
+
+    with transaction() as cursor:
+        screening_id = find(cursor, reference)["screening_id"]
+
+    # A new transaction, which locks the show before the payment. Everything that
+    # touches both uses that order, so two requests can never block each other.
+    with transaction() as cursor:
+        cursor.execute("SELECT 1 FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,))
+        cursor.fetchall()
+        payment = find(cursor, reference, lock=True)
+
+        if payment["status"] == "paid" and outcome == "approve":
+            # Reported twice, for example after a double click: same booking.
+            return jsonify(tickets.find_one(cursor, "o.order_id = %s", payment["order_id"])), 201
+        if payment["status"] != "pending":
+            raise ApiError(409, "This payment is already finished. Please start again.")
+
+        if outcome == "decline":
+            cursor.execute(
+                "UPDATE payments SET status = 'declined' WHERE payment_id = %s", (payment["payment_id"],)
+            )
+            return jsonify(error="The payment was declined. Nothing was charged."), 402
+
+        chosen = payment["seats"].split(",")
+        try:
+            claim(cursor, payment["screening_id"], chosen)
+        except ApiError as problem:
+            # Paid, but the seats went to someone else after the hold ran out.
+            cursor.execute(
+                """UPDATE payments SET status = 'refunded', refund_reason = 'seats', refunded_at = %s
+                   WHERE payment_id = %s""",
+                (clock.now(), payment["payment_id"]),
+            )
+            return jsonify(error=f"{problem.message} Your payment was refunded."), 409
+
+        booking = tickets.create(cursor, session["user_id"], payment["screening_id"], chosen, payment["amount"])
+        cursor.execute(
+            """UPDATE payments SET status = 'paid', order_id = (SELECT order_id FROM orders WHERE reference = %s)
+               WHERE payment_id = %s""",
+            (booking["reference"], payment["payment_id"]),
+        )
+    return jsonify(booking), 201
+
+
+@blueprint.get("/user/refunds")
+@login_required("user")
+def refunds():
+    with transaction() as cursor:
+        cursor.execute(
+            """SELECT * FROM payments WHERE user_id = %s AND status = 'refunded'
+               ORDER BY refunded_at DESC, payment_id DESC LIMIT 50""",
+            (session["user_id"],),
+        )
+        return jsonify(
+            [{**describe(row), "reason": row["refund_reason"], "refunded_at": row["refunded_at"]}
+             for row in cursor.fetchall()]
+        )

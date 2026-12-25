@@ -1,3 +1,5 @@
+-- WARNING: running this file deletes all existing CineBook data.
+
 -- Create the database if it does not exist
 CREATE DATABASE IF NOT EXISTS cinema1;
 
@@ -5,9 +7,14 @@ CREATE DATABASE IF NOT EXISTS cinema1;
 USE cinema1;
 
 -- Drop tables if they exist to ensure a clean slate
+DROP TABLE IF EXISTS schema_version;
+DROP TABLE IF EXISTS payments;
+DROP TABLE IF EXISTS seat_holds;
 DROP TABLE IF EXISTS bookings;
+DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS screenings;
 DROP TABLE IF EXISTS screens;
+DROP TABLE IF EXISTS agency_movies;
 DROP TABLE IF EXISTS movies;
 DROP TABLE IF EXISTS theaters;
 DROP TABLE IF EXISTS agencies;
@@ -97,12 +104,27 @@ CREATE TABLE screenings (
     screen_id INT NOT NULL,
     start_time DATETIME NOT NULL,
     end_time DATETIME NOT NULL,
-    price DECIMAL(10, 2) NOT NULL,
+    price DECIMAL(10, 2) NOT NULL, -- rupees
     FOREIGN KEY (movie_id) REFERENCES movies(movie_id),
-    FOREIGN KEY (screen_id) REFERENCES screens(screen_id)
+    FOREIGN KEY (screen_id) REFERENCES screens(screen_id),
+    INDEX (screen_id, start_time), -- finds clashes on a screen
+    INDEX (start_time) -- finds upcoming shows
 );
 
--- Create the bookings table (remains largely the same, now linking to screenings)
+-- One order is one booking as the customer sees it: a ticket for one or more seats
+CREATE TABLE orders (
+    order_id INT AUTO_INCREMENT PRIMARY KEY,
+    reference CHAR(13) NOT NULL UNIQUE, -- printed on the ticket and in its QR code
+    user_id INT NOT NULL,
+    screening_id INT NOT NULL,
+    total DECIMAL(12, 2) NOT NULL, -- rupees, as charged at the time
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    checked_in_at DATETIME NULL, -- when the ticket was used at the door
+    FOREIGN KEY (user_id) REFERENCES users(user_id),
+    FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE CASCADE
+);
+
+-- The seats in each order
 CREATE TABLE bookings (
     booking_id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
@@ -110,7 +132,45 @@ CREATE TABLE bookings (
     seat_number VARCHAR(10) NOT NULL,
     booking_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     status VARCHAR(50) DEFAULT 'confirmed',
+    order_id INT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(user_id),
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id),
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
     UNIQUE (screening_id, seat_number) -- A seat can only be booked once per screening
 );
+
+-- Seats kept for someone who is checking out
+CREATE TABLE seat_holds (
+    screening_id INT NOT NULL,
+    seat_number VARCHAR(10) NOT NULL,
+    user_id INT NOT NULL,
+    expires_at DATETIME NOT NULL,
+    PRIMARY KEY (screening_id, seat_number),
+    FOREIGN KEY (user_id) REFERENCES users(user_id),
+    FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE CASCADE
+);
+
+-- Kept after a booking or show is deleted, so customers can still see their refunds
+CREATE TABLE payments (
+    payment_id INT AUTO_INCREMENT PRIMARY KEY,
+    reference CHAR(13) NOT NULL UNIQUE,
+    user_id INT NOT NULL,
+    screening_id INT NULL,
+    order_id INT NULL, -- set once the payment has become a booking
+    status VARCHAR(20) NOT NULL DEFAULT 'pending', -- pending, paid, declined or refunded
+    amount DECIMAL(12, 2) NOT NULL, -- rupees
+    seats VARCHAR(1000) NOT NULL, -- like A1,A2
+    movie_title VARCHAR(255) NOT NULL,
+    theater_name VARCHAR(255) NOT NULL,
+    start_time DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    refunded_at DATETIME NULL,
+    refund_reason VARCHAR(20) NULL, -- customer, theater or seats
+    FOREIGN KEY (user_id) REFERENCES users(user_id),
+    FOREIGN KEY (screening_id) REFERENCES screenings(screening_id) ON DELETE SET NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE SET NULL
+);
+
+-- Lets backend/migrate.py know what an existing database still needs
+CREATE TABLE schema_version (version INT NOT NULL);
+INSERT INTO schema_version (version) VALUES (3);

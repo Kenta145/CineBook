@@ -1,0 +1,68 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      MYSQL_HOST: 127.0.0.1
+      SECRET_KEY: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r backend/requirements-dev.txt
+      - name: Backend tests
+        run: pytest
+      - name: Build and test the interface
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm test
+      - name: Browser tests
+        run: |
+          (cd frontend && npx playwright install --with-deps chromium)
+          mysql -h 127.0.0.1 -uroot -proot < backend/init_db.sql
+          python backend/seed_demo.py
+          python backend/app.py &
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:5000/api/healthz
+          cd frontend && npm run test:browser
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the package the way a server would
+        run: |
+          cp .env.example .env
+          sed -i "s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/; s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=$(openssl rand -hex 16)/; s/^PAYMENTS=.*/PAYMENTS=simulated/" .env
+          docker compose up -d --build --wait
+      - name: Site and database answer over HTTPS
+        run: |
+          curl -kfsS https://localhost/api/healthz
+          curl -kfsS https://localhost/ | grep CineBook
+      - if: failure()
+        run: docker compose logs

@@ -19,6 +19,7 @@ backend/.venv/
 # Environment and secrets
 .env
 .env.*
+!.env.example
 *.env
 *.key
 *.pem
@@ -41,3 +42,6 @@ build/
 dist/
 site/
 node_modules/
+
+# Local dev database
+.dev/

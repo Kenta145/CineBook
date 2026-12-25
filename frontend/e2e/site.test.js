@@ -1,0 +1,345 @@
+// Drives the running site in a real browser. Start it first with scripts/dev.sh run
+// (it needs the demo data), then: npm run test:browser
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { after, before, describe, test } from "node:test";
+import { chromium, devices } from "playwright";
+
+const SITE = process.env.SITE_URL || "http://127.0.0.1:5000";
+const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+const PHONE = devices["iPhone SE (3rd gen)"] ?? devices["iPhone SE"];
+const EMAILS = { user: "user@example.com", agency: "agency@example.com" };
+const sessions = {};
+let browser;
+
+before(async () => {
+  browser = await chromium.launch();
+  // Log in once per account: the site limits login attempts.
+  for (const kind of ["user", "agency"]) {
+    const page = await open("/login" + (kind === "agency" ? "?as=agency" : ""));
+    await page.getByLabel(/^Email or/).fill(EMAILS[kind]);
+    await page.getByLabel("Password").fill("demo-password");
+    await page.getByRole("button", { name: "Log in" }).click();
+    await page.getByRole("button", { name: "Log out" }).waitFor();
+    sessions[kind] = await page.context().storageState();
+  }
+});
+after(() => browser.close());
+
+async function open(path, { as, phone, ...options } = {}) {
+  const context = await browser.newContext({ ...(phone && PHONE), ...options, storageState: as && sessions[as] });
+  // axe is added from here, which the page's own content policy would refuse.
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(error.message));
+  page.on("console", (message) => {
+    if (/Content Security Policy/.test(message.text())) page.problems.push(message.text());
+  });
+  await page.goto(SITE + path);
+  await page.locator("h1").waitFor();
+  return page;
+}
+
+const seatLabel = (seat) => seat.replace(/^([A-Z]+)(\d+)$/, "Row $1, seat $2");
+const api = (page, path) => page.evaluate(async (url) => (await fetch(`/api${url}`)).json(), path);
+async function findShow(page, matches = () => true) {
+  for (const { movie_id } of await api(page, "/movies")) {
+    const { screenings } = await api(page, `/movies/${movie_id}`);
+    const show = screenings.findLast(matches);
+    if (show) return { ...show, movie_id };
+  }
+}
+
+/** Opens a show's seat map with nothing held from an earlier test or run. */
+async function openSeats(page, matches) {
+  const show = await findShow(page, matches);
+  await page.evaluate((id) => fetch(`/api/holds/${id}`, { method: "DELETE" }), show.screening_id);
+  await page.goto(`${SITE}/shows/${show.screening_id}`);
+  await page.locator(".seat-map .seat:enabled").first().waitFor();
+  return show;
+}
+
+describe("booking", () => {
+  test("on a phone: browse, log in midway, book, open the ticket, cancel", async () => {
+    const page = await open("/", { phone: true, timezoneId: "America/New_York" });
+    await page.getByRole("link", { name: /Kolkata Nights/ }).click();
+    const showtime = page.locator(".time").last();
+    const shownTime = await showtime.locator("strong").innerText();
+    assert.match(shownTime, /^(11:00 am|3:00 pm|7:00 pm)$/i, "theater time, whatever the visitor time zone");
+    await showtime.tap();
+
+    const seats = page.locator(".seat-map .seat:enabled");
+    await seats.first().waitFor();
+    const picked = [];
+    for (const index of [23, 24]) {
+      picked.push((await seats.nth(index).getAttribute("aria-label")).replace(/Row (.*), seat /, "$1"));
+      await seats.nth(index).tap();
+    }
+    await page.getByRole("button", { name: "Log in to book" }).tap();
+    await page.getByLabel(/^Email or/).fill(EMAILS.user);
+    await page.getByLabel("Password").fill("demo-password");
+    await page.getByRole("button", { name: "Log in" }).tap();
+
+    // Back on the seat map with the same seats.
+    for (const seat of picked) await page.locator(`[aria-label="${seatLabel(seat)}"][aria-pressed=true]`).waitFor();
+    const showId = page.url().match(/shows\/(\d+)/)[1];
+    await page.getByRole("button", { name: "Hold seats" }).tap();
+    await page.getByRole("heading", { name: "Check your booking" }).waitFor();
+    assert.match(await page.getByRole("timer").innerText(), /^(5:00|4:5\d)$/);
+
+    // The hold survives a refresh, and others see the seats as taken.
+    await page.reload();
+    await page.getByRole("timer").waitFor();
+    const other = await open(`/shows/${showId}`);
+    for (const seat of picked) await other.getByLabel(`${seatLabel(seat)}, taken`, { exact: true }).waitFor();
+
+    // A declined payment books nothing and leads back to checkout.
+    await page.getByRole("button", { name: /^Pay ₹/ }).tap();
+    await page.getByText("This is a test payment").waitFor();
+    await page.getByRole("button", { name: "Decline payment" }).tap();
+    await page.getByRole("alert").getByText("Nothing was charged").waitFor();
+    await page.getByRole("button", { name: /^Pay ₹/ }).tap();
+    await page.getByRole("button", { name: "Approve payment" }).tap();
+    await page.getByRole("heading", { name: "You’re booked" }).waitFor();
+    const ticket = await page.locator(".ticket").innerText();
+    assert.ok(ticket.includes(picked.join(", ")) && ticket.toLowerCase().includes(shownTime.toLowerCase()), ticket);
+    await page.waitForFunction(() => document.querySelector(".ticket img").naturalWidth > 0);
+    const reference = ticket.match(/CB-\w{10}/)[0];
+
+    await page.getByRole("link", { name: "All my tickets" }).tap();
+    const item = page.locator(".list-item", { hasText: reference });
+    await item.getByRole("button", { name: /^Cancel/ }).tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel booking" }).tap();
+    await item.waitFor({ state: "detached" });
+    await page.getByText(/^Refunds \(/).tap();
+    await page.getByText("You cancelled this booking").first().waitFor();
+
+    await page.getByRole("button", { name: "Log out" }).tap();
+    await page.getByRole("link", { name: "Log in" }).waitFor();
+    assert.equal((await api(page, "/user/bookings")).error, "Please log in as a user.");
+    assert.deepEqual(page.problems, []);
+  });
+
+  test("every seat on the map can be clicked, and there are as many as the screen has", async () => {
+    const page = await open("/", { as: "user" });
+    await openSeats(page, (s) => s.capacity === 45);
+    const seats = page.locator(".seat-map .seat");
+    await seats.first().waitFor();
+    assert.equal(await seats.count(), 45);
+    for (const seat of await page.locator(".seat-map .seat:enabled").all()) {
+      await seat.click();
+      assert.equal(await seat.getAttribute("aria-pressed"), "true");
+      await seat.click();
+    }
+  });
+
+  test("the keyboard is enough to choose seats", async () => {
+    const page = await open("/", { as: "user" });
+    await openSeats(page);
+    const seat = page.locator(".seat-map .seat:enabled").first();
+    await seat.focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.locator(".action-bar", { hasText: "for 2 seats" }).waitFor();
+  });
+
+  test("more than ten seats are refused with a reason", async () => {
+    const page = await open("/", { as: "user" });
+    await openSeats(page);
+    const seats = page.locator(".seat-map .seat:enabled");
+    await seats.first().waitFor();
+    for (let index = 0; index < 11; index++) await seats.nth(index).click();
+    await page.getByRole("alert").getByText("up to 10 seats").waitFor();
+    assert.equal(await page.locator(".seat[aria-pressed=true]").count(), 10);
+  });
+
+  test("checkout explains when the seats are no longer held", async () => {
+    const page = await open("/", { as: "user" });
+    await page.clock.install();
+    await openSeats(page);
+    await page.locator(".seat-map .seat:enabled").last().click();
+    await page.getByRole("button", { name: "Hold seats" }).click();
+    await page.getByRole("timer").waitFor();
+    await page.clock.runFor(301_000);
+    await page.getByRole("heading", { name: "Your seats are no longer held" }).waitFor();
+  });
+});
+
+test("search and filters narrow the list, and stay after a refresh", async () => {
+  const page = await open("/");
+  const cards = page.locator(".movie-card");
+  await cards.first().waitFor();
+  const everything = await cards.count();
+  await page.getByLabel("Genre").selectOption("Comedy");
+  await page.getByText("1 movie found").waitFor();
+  assert.ok(everything > 1);
+  await page.reload();
+  await page.getByText("1 movie found").waitFor();
+  await page.getByLabel("Search movies").fill("zzz");
+  await page.getByText("No movie matches").waitFor();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.waitForFunction((count) => document.querySelectorAll(".movie-card").length === count, everything);
+  await page.getByLabel("City").selectOption({ label: "Lucknow" });
+  await page.getByText("Nothing is showing here yet").waitFor();
+});
+
+describe("agency", () => {
+  test("new theater, screen, movie and show, then a clash is explained", async () => {
+    const page = await open("/manage/theaters", { as: "agency" });
+    const stamp = Date.now();
+    const theater = `Test Theater ${stamp}`;
+    // Markup in a title must stay text.
+    const movie = `<img src=x onerror="window.injected=1"> ${stamp}`;
+
+    await page.getByRole("button", { name: "Add theater" }).click();
+    let dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill(theater);
+    await dialog.getByLabel("Address").fill("Somewhere");
+    await dialog.getByLabel("City").selectOption({ label: "Pune" });
+    await dialog.getByRole("button", { name: "Add theater" }).click();
+    const panel = page.locator(".panel", { hasText: theater });
+    await panel.getByText("No screens yet").waitFor();
+    await panel.getByLabel("Seats").fill("35");
+    await panel.getByRole("button", { name: "Add screen" }).click();
+    await panel.getByText("Screen 1, 35 seats").waitFor();
+    assert.equal(await panel.getByLabel("Screen number").inputValue(), "2");
+
+    await page.getByRole("link", { name: "Movies" }).click();
+    await page.getByRole("button", { name: "Add movie" }).click();
+    dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Title").fill(movie);
+    await dialog.getByRole("button", { name: "Add movie" }).click();
+    await page.getByRole("heading", { name: movie }).waitFor();
+    assert.equal(await page.evaluate(() => window.injected), undefined);
+
+    await page.getByRole("link", { name: "Shows" }).click();
+    const addShow = async () => {
+      await page.getByRole("button", { name: "Add show" }).click();
+      dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Movie").selectOption({ label: movie });
+      await dialog.getByLabel("Theater").selectOption({ label: `${theater}, Pune` });
+      await dialog.getByLabel("Screen").selectOption({ label: "Screen 1, 35 seats" });
+      await dialog.getByLabel("Starts").fill("2035-05-05T18:30");
+      await dialog.getByLabel("Ticket price").fill("250");
+      await dialog.getByRole("button", { name: "Add show" }).click();
+    };
+    await addShow();
+    const show = page.locator(".list-item", { hasText: theater });
+    await show.waitFor();
+    assert.match(await show.innerText(), /6:30 pm[\s\S]*₹250/i);
+    await addShow();
+    await dialog.getByRole("alert").getByText("This screen is showing").waitFor();
+    await dialog.getByRole("button", { name: "Close" }).click();
+
+    await page.getByRole("link", { name: "Movies" }).click();
+    await page.getByRole("button", { name: `Remove ${movie}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove movie" }).click();
+    await page.getByRole("heading", { name: movie }).waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "Theaters" }).click();
+    await page.getByRole("button", { name: `Delete ${theater}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete theater" }).click();
+    await panel.waitFor({ state: "detached" });
+    assert.deepEqual(page.problems, []);
+  });
+
+  test("a sale appears in the report, and deleting the show tells the customer", async () => {
+    const page = await open("/manage/sales", { as: "agency" });
+    const customer = await open("/", { as: "user" });
+    const send = (target, method, path, body) =>
+      target.evaluate(
+        async ([method, path, body]) => {
+          const headers = { "Content-Type": "application/json" };
+          return (await fetch(`/api${path}`, { method, headers, body: JSON.stringify(body) })).json();
+        },
+        [method, path, body],
+      );
+    const [theater] = await api(page, "/agency/theaters");
+    const [screen] = await api(page, `/agency/theaters/${theater.theater_id}/screens`);
+    const title = `Sales Test ${Date.now()}`;
+    const { movie_id } = await send(page, "POST", "/agency/movies", { title });
+    const day = 1 + Math.floor(Math.random() * 28);
+    const start_time = `${2040 + Math.floor(Math.random() * 50)}-06-${String(day).padStart(2, "0")}T10:00`;
+    const { screening_id } = await send(page, "POST", "/agency/screenings", {
+      movie_id, screen_id: screen.screen_id, start_time, price: "275",
+    });
+    await send(customer, "POST", "/holds", { screening_id, seats: ["A1", "A2"] });
+    const payment = await send(customer, "POST", "/payments", { screening_id });
+    await send(customer, "POST", `/payments/${payment.reference}/simulate`, { outcome: "approve" });
+
+    await page.reload();
+    const row = page.getByRole("row", { name: new RegExp(title) });
+    assert.match(await row.innerText(), /2\s+₹550/);
+    await page.locator(".chart-day").last().hover();
+    await page.locator("figcaption", { hasText: /tickets?$/ }).waitFor();
+
+    await send(page, "DELETE", `/agency/screenings/${screening_id}`);
+    await send(page, "DELETE", `/agency/movies/${movie_id}`);
+    await customer.goto(`${SITE}/tickets`);
+    const notice = customer.locator(".note", { hasText: "Cancelled by the theater" });
+    await notice.getByText(title).waitFor();
+    assert.match(await notice.innerText(), /₹550 refunded/);
+  });
+
+  test("ticket check explains why a ticket is refused", async () => {
+    const page = await open("/manage/check-in", { as: "agency" });
+    await page.keyboard.type("CB-<b>x</b>"); // the field is ready without a click
+    await page.keyboard.press("Enter");
+    await page.getByText("Do not let in").waitFor();
+    assert.match(await page.locator(".verdict").innerText(), /CB-<b>x<\/b>: No such ticket/);
+  });
+});
+
+test("pages that need a login ask for it, and unknown addresses are explained", async () => {
+  const page = await open("/tickets");
+  await page.waitForURL("**/login?next=%2Ftickets");
+  await page.goto(`${SITE}/manage/shows`);
+  await page.waitForURL("**/login?as=agency&next=%2Fmanage%2Fshows");
+  await page.goto(`${SITE}/nope`);
+  await page.getByRole("heading", { name: "There is nothing at this address" }).waitFor();
+});
+
+describe("accessibility and phone layout", () => {
+  const check = (name, path, options = {}, prepare = async () => {}) =>
+    test(name, async () => {
+      const page = await open(path, { phone: true, bypassCSP: true, reducedMotion: "reduce", ...options });
+      await prepare(page);
+      await page.getByText("Loading", { exact: true }).first().waitFor({ state: "detached" });
+      const { pageWidth, viewport } = await page.evaluate(() => ({
+        pageWidth: document.documentElement.scrollWidth,
+        viewport: document.documentElement.clientWidth,
+      }));
+      assert.ok(pageWidth <= viewport, `page is ${pageWidth}px wide on a ${viewport}px screen`);
+      await page.addScriptTag({ path: AXE });
+      const { violations } = await page.evaluate(() => axe.run());
+      assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`), []);
+    });
+
+  const seatMap = async (page) => {
+    await openSeats(page);
+    await page.locator(".seat-map .seat:enabled").first().click();
+  };
+  check("movies", "/");
+  check("movies on a computer", "/", { phone: false });
+  check("movie", "/", {}, async (page) => {
+    await page.locator(".movie-card").first().click();
+    await page.locator(".time").first().waitFor();
+  });
+  check("seats", "/", { as: "user" }, seatMap);
+  check("log in", "/login");
+  check("create account", "/register?as=agency");
+  check("tickets", "/tickets", { as: "user" });
+  check("agency shows", "/manage/shows", { as: "agency" });
+  check("agency theaters", "/manage/theaters", { as: "agency" });
+  check("agency movies", "/manage/movies", { as: "agency" });
+  check("add show dialog", "/manage/shows", { as: "agency" }, (page) => page.getByRole("button", { name: "Add show" }).click());
+  check("payment", "/", { as: "user" }, async (page) => {
+    await seatMap(page);
+    await page.getByRole("button", { name: "Hold seats" }).click();
+    await page.getByRole("button", { name: /^Pay ₹/ }).click();
+    await page.getByRole("button", { name: "Approve payment" }).waitFor();
+  });
+  check("agency sales", "/manage/sales", { as: "agency" });
+  check("check in", "/manage/check-in", { as: "agency" });
+});

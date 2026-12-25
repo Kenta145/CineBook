@@ -1,0 +1,99 @@
+from flask import Blueprint, jsonify, request
+
+from . import clock
+from .db import transaction
+from .errors import ApiError
+
+blueprint = Blueprint("public", __name__)
+
+SHOWS = """
+    SELECT scr.movie_id, scr.screening_id, scr.start_time, scr.end_time, scr.price,
+           s.screen_id, s.screen_number, s.capacity,
+           t.theater_id, t.name AS theater_name, t.address AS theater_address,
+           c.name AS city_name
+    FROM screenings scr
+    JOIN screens s ON scr.screen_id = s.screen_id
+    JOIN theaters t ON s.theater_id = t.theater_id
+    JOIN cities c ON t.city_id = c.city_id
+"""
+
+
+@blueprint.get("/healthz")
+def health():
+    with transaction() as cursor:
+        cursor.execute("SELECT 1")
+    return jsonify(status="ok")
+
+
+@blueprint.get("/cities")
+def cities():
+    with transaction() as cursor:
+        cursor.execute("SELECT city_id, name FROM cities ORDER BY name")
+        return jsonify(cursor.fetchall())
+
+
+@blueprint.get("/movies")
+def movies():
+    """Movies with upcoming shows, optionally in one city."""
+    city_id = request.args.get("city_id", type=int)
+    condition, values = "scr.start_time > %s", [clock.now()]
+    if city_id:
+        condition += " AND t.city_id = %s"
+        values.append(city_id)
+    with transaction() as cursor:
+        if city_id:
+            cursor.execute("SELECT city_id FROM cities WHERE city_id = %s", (city_id,))
+            if not cursor.fetchone():
+                raise ApiError(404, "City not found")
+        cursor.execute(
+            f"""SELECT scr.movie_id, DATE(scr.start_time) AS day, MIN(scr.price) AS price
+                FROM screenings scr
+                JOIN screens s ON scr.screen_id = s.screen_id
+                JOIN theaters t ON s.theater_id = t.theater_id
+                WHERE {condition}
+                GROUP BY scr.movie_id, DATE(scr.start_time)
+                ORDER BY day""",
+            values,
+        )
+        days = {}
+        for row in cursor.fetchall():
+            days.setdefault(row["movie_id"], []).append(row)
+        if not days:
+            return jsonify([])
+        placeholders = ", ".join(["%s"] * len(days))
+        cursor.execute(f"SELECT * FROM movies WHERE movie_id IN ({placeholders}) ORDER BY title", tuple(days))
+        found = cursor.fetchall()
+    for movie in found:
+        shows = days[movie["movie_id"]]
+        movie["show_dates"] = [show["day"] for show in shows]
+        movie["from_price"] = min(show["price"] for show in shows)
+    return jsonify(found)
+
+
+@blueprint.get("/movies/<int:movie_id>")
+def movie_details(movie_id):
+    city_id = request.args.get("city_id", type=int)
+    with transaction() as cursor:
+        cursor.execute("SELECT * FROM movies WHERE movie_id = %s", (movie_id,))
+        movie = cursor.fetchone()
+        if not movie:
+            raise ApiError(404, "Movie not found")
+        query, values = SHOWS + " WHERE scr.start_time > %s AND scr.movie_id = %s", [clock.now(), movie_id]
+        if city_id:
+            query += " AND t.city_id = %s"
+            values.append(city_id)
+        cursor.execute(query + " ORDER BY scr.start_time", values)
+        movie["screenings"] = cursor.fetchall()
+    return jsonify(movie)
+
+
+@blueprint.get("/screenings/<int:screening_id>")
+def show_details(screening_id):
+    with transaction() as cursor:
+        cursor.execute(SHOWS + " WHERE scr.screening_id = %s", (screening_id,))
+        show = cursor.fetchone()
+        if not show:
+            raise ApiError(404, "This show no longer exists.")
+        cursor.execute("SELECT title, poster_url FROM movies WHERE movie_id = %s", (show["movie_id"],))
+        movie = cursor.fetchone()
+    return jsonify({**show, "movie_title": movie["title"], "poster_url": movie["poster_url"]})
