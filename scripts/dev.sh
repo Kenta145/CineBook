@@ -42,6 +42,12 @@ database() {
     GRANT ALL ON *.* TO cinebook@'127.0.0.1'; GRANT ALL ON *.* TO cinebook@localhost;"
 }
 
+stop_database() {
+  if ! root_sql -e 'select 1' >/dev/null 2>&1; then echo "Database is not running."; return; fi
+  kill "$(cat "$DEV/db.pid")"
+  for _ in $(seq 75); do [ -f "$DEV/db.pid" ] || break; sleep 0.2; done
+}
+
 demo_data() {
   if [ -z "$(root_sql -N -e "SELECT 1 FROM information_schema.tables WHERE table_schema='cinema1' AND table_name='bookings'")" ]; then
     root_sql < backend/init_db.sql
@@ -54,6 +60,6 @@ case "${1:-run}" in
   run)   packages; database; demo_data; FLASK_DEBUG="${FLASK_DEBUG:-1}" exec "$PY" backend/app.py ;;
   test)  packages; database; shift; exec "$PY" -m pytest backend/tests "$@" ;;
   reset) packages; database; root_sql -e 'DROP DATABASE IF EXISTS cinema1'; demo_data ;;
-  stop)  [ -f "$DEV/db.pid" ] && kill "$(cat "$DEV/db.pid")" || echo "Database is not running." ;;
+  stop)  stop_database ;;
   *)     sed -n '2,10p' "$0"; exit 1 ;;
 esac
