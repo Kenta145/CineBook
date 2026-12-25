@@ -89,9 +89,9 @@
   --background: 0 0% 6%;
   --foreground: 0 0% 96%;
   --border: 0 0% 16%;
-  --card: 0 0% 8%;
+  --card: 0 0% 10%;
   --card-foreground: 0 0% 96%;
-  --card-border: 0 0% 11%;
+  --card-border: 0 0% 17%;
   --sidebar: 0 0% 10%;
   --sidebar-foreground: 0 0% 96%;
   --sidebar-border: 0 0% 14%;
@@ -103,7 +103,7 @@
   --popover: 0 0% 12%;
   --popover-foreground: 0 0% 96%;
   --popover-border: 0 0% 16%;
-  --primary: 217 91% 35%;
+  --primary: 217 91% 50%; /* 35% in the original design: dull next to the light theme */
   --link: 217 91% 65%;
   --primary-foreground: 217 91% 98%;
   --secondary: 0 0% 15%;

@@ -23,7 +23,7 @@ export function ManageMoviesPage() {
               {all.map((movie) => (
                 <li key={movie.movie_id} className="list-item">
                   <div className="thumb">
-                    <Poster title={movie.title} url={movie.poster_url} />
+                    <Poster movie={movie} />
                   </div>
                   <div className="list-text">
                     <h2>{movie.title}</h2>

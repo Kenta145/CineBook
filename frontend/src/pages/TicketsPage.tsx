@@ -95,7 +95,7 @@ function BookingList({ bookings, now }: { bookings: Booking[]; now: string }) {
       {bookings.map((booking) => (
         <li key={booking.reference} className="list-item">
           <div className="thumb">
-            <Poster title={booking.movie_title} url={booking.poster_url} />
+            <Poster movie={{ ...booking, title: booking.movie_title }} />
           </div>
           <div className="list-text">
             <h2>{booking.movie_title}</h2>

@@ -34,7 +34,7 @@ def find(cursor, condition, *values):
     cursor.execute(
         f"""SELECT o.order_id, o.reference, o.total, o.created_at, o.checked_in_at,
                    scr.screening_id, scr.start_time, scr.end_time, s.screen_number,
-                   m.title AS movie_title, m.poster_url,
+                   scr.movie_id, m.title AS movie_title, m.genre, m.poster_url,
                    t.name AS theater_name, t.address AS theater_address
             FROM orders o
             JOIN screenings scr ON o.screening_id = scr.screening_id

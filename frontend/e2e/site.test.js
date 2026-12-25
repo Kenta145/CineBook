@@ -225,18 +225,18 @@ describe("home page", () => {
   });
 
   test("the banner moves by itself until paused, and stays still for reduced motion", async () => {
-    const slide = (page) => page.getByText(/^\d of 5$/).innerText();
+    const slide = (page, number) => page.getByText(new RegExp(`^${number} of 5: `));
     const page = await open("/");
     await page.getByRole("button", { name: "Next movie" }).click();
-    await page.getByText("2 of 5", { exact: true }).waitFor();
+    await slide(page, 2).waitFor({ state: "attached" });
     await page.getByRole("button", { name: "Pause slides" }).click();
     await page.mouse.move(5, 700);
     await page.waitForTimeout(6800);
-    assert.equal(await slide(page), "2 of 5");
+    assert.equal(await slide(page, 2).count(), 1);
     await page.getByRole("button", { name: "Play slides" }).click();
     await page.mouse.move(5, 700);
     await page.locator("body").evaluate(() => document.activeElement.blur());
-    await page.getByText("3 of 5", { exact: true }).waitFor();
+    await slide(page, 3).waitFor({ state: "attached" });
 
     const calm = await open("/", { reducedMotion: "reduce" });
     await calm.getByRole("button", { name: "Play slides" }).waitFor();

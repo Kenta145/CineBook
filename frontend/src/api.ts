@@ -38,6 +38,8 @@ export type Booking = {
   reference: string;
   total: string;
   checked_in_at: string | null;
+  movie_id: number;
+  genre: string | null;
   screening_id: number;
   start_time: string;
   end_time: string;

@@ -163,8 +163,11 @@ function Layout() {
           ) : (
             <>
               <CityButton className="ml-auto px-2 md:ml-0 md:px-4" />
-              <SearchBox className="mx-auto hidden max-w-md md:block" />
+              <SearchBox className="mx-auto hidden max-w-xl md:block" />
               <nav aria-label="Main" className="contents">
+                <NavLink to="/" end className={cn(TOP_LINK, "md:hidden lg:flex")}>
+                  <Clapperboard className="size-4" aria-hidden="true" /> Movies
+                </NavLink>
                 <NavLink to="/tickets" className={TOP_LINK}>
                   <Ticket className="size-4" aria-hidden="true" />
                   <span className="whitespace-nowrap">My tickets</span>

@@ -13,12 +13,11 @@ export function MovieCard({ movie, day = "" }: { movie: Movie | MovieSummary; da
   return (
     <Link
       to={`/movies/${movie.movie_id}${day && `?day=${day}`}`}
-      className="movie-card group block h-full overflow-hidden rounded-md border border-card-border bg-card text-card-foreground transition-transform duration-300 focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none motion-safe:hover:-translate-y-1"
+      className="movie-card group flex h-full flex-col overflow-hidden rounded-lg border border-card-border bg-card text-card-foreground transition-transform duration-300 focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none motion-safe:hover:-translate-y-1"
     >
       <div className="relative overflow-hidden">
         <Poster
-          title={movie.title}
-          url={movie.poster_url}
+          movie={movie}
           className="transition-transform duration-300 motion-safe:group-hover:scale-105"
         />
         {/* An extra hint for mouse and keyboard. The whole card is the link. */}
@@ -37,20 +36,20 @@ export function MovieCard({ movie, day = "" }: { movie: Movie | MovieSummary; da
           </div>
         )}
       </div>
-      <div className="p-3">
-        <h2 className="mb-1 truncate text-sm font-semibold">{movie.title}</h2>
-        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <div className="flex flex-1 flex-col p-3 md:p-4">
+        <h2 className="mb-1 line-clamp-2 text-base leading-snug font-semibold">{movie.title}</h2>
+        <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           {movie.genre && <span>{movie.genre}</span>}
           {movie.duration_minutes && (
             <span className="flex items-center gap-1">
-              <Clock className="size-3" aria-hidden="true" />
+              <Clock className="size-3.5" aria-hidden="true" />
               {movie.duration_minutes} min
             </span>
           )}
         </p>
-        <p className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          {movie.language ? <Badge variant="outline">{movie.language}</Badge> : <span />}
-          <span className="font-medium">
+        <p className="mt-auto flex flex-wrap items-center justify-between gap-1 pt-3 text-xs md:text-sm">
+          {movie.language ? <Badge variant="outline" className="px-2">{movie.language}</Badge> : <span />}
+          <span className="font-semibold">
             {onSale ? `From ${rupees(movie.from_price)}` : movie.release_date && dayMonth(movie.release_date)}
           </span>
         </p>

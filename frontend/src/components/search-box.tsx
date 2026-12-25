@@ -23,7 +23,7 @@ export function SearchBox({ className }: { className?: string }) {
         placeholder="Search by title, genre or language"
         value={home ? (params.get("q") ?? "") : ""}
         onChange={(event) => search(event.target.value)}
-        className="h-11 w-full rounded-md bg-muted pr-4 pl-10 text-base outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-link md:h-9 md:text-sm"
+        className="h-11 w-full rounded-md bg-muted pr-4 pl-10 text-base outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-link md:h-10"
       />
     </search>
   );

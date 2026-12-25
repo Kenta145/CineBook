@@ -15,7 +15,7 @@ export function MoviePage() {
       {(data) => (
         <div className="movie-layout">
           <div className="movie-poster">
-            <Poster title={data.title} url={data.poster_url} />
+            <Poster movie={data} />
           </div>
           <div className="stack">
             <PageTitle title={data.title}>{data.title}</PageTitle>

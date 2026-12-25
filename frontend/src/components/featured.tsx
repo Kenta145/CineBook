@@ -1,16 +1,18 @@
 import Autoplay from "embla-carousel-autoplay";
 import useEmblaCarousel from "embla-carousel-react";
-import { ChevronLeft, ChevronRight, Clock, Pause, Play, TrendingUp } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, TrendingUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { MovieSummary } from "../api";
 import { cn } from "../cn";
-import { Poster, tintOf } from "../Poster";
+import { rupees } from "../format";
+import { motifOf, Poster, tintOf } from "../Poster";
 import { Button } from "./button";
 import { Skeleton } from "./skeleton";
 
-const FRAME = "relative h-[60vh] max-h-[40rem] min-h-[26rem] overflow-hidden md:h-[70vh]";
-const ROUND = "rounded-full bg-black/40 text-white hover:bg-black/60";
+const FRAME = "relative h-[30rem] overflow-hidden md:h-[34rem]";
+// Positioned with !, because the button's hover effect sets its own position.
+const ROUND = "absolute! top-1/2 hidden size-12 -translate-y-1/2 rounded-full bg-black/40 text-white hover:bg-black/60 md:inline-flex";
 const stillness = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const FeaturedLoading = () => <Skeleton className={cn(FRAME, "rounded-none")} />;
@@ -50,7 +52,7 @@ export function Featured({ movies }: { movies: MovieSummary[] }) {
   }, [carousel, paused]);
 
   return (
-    <section aria-roledescription="carousel" aria-label="Featured movies" className={FRAME}>
+    <section aria-roledescription="carousel" aria-label="Featured movies" className={cn("dark bg-background text-foreground", FRAME)}>
       <div ref={ref} className="h-full overflow-hidden">
         <div className="flex h-full">
           {movies.map((movie, index) => (
@@ -63,32 +65,29 @@ export function Featured({ movies }: { movies: MovieSummary[] }) {
               className="relative h-full min-w-0 flex-[0_0_100%]"
             >
               <Backdrop movie={movie} />
-              <div className="absolute inset-0 bg-linear-to-t from-background via-background/70 to-transparent" />
-              <div className="absolute inset-0 bg-linear-to-r from-background/90 via-background/30 to-transparent" />
-              <div className="absolute inset-0 container mx-auto flex items-end justify-between gap-12 px-4 pb-16">
-                <div className="max-w-xl">
+              <div className="absolute inset-0 container mx-auto flex items-end gap-12 px-4 pb-16 md:items-center md:px-20 md:pb-8">
+                <div className="min-w-0 flex-1">
                   <p className="mb-3 flex items-center gap-2 text-sm font-medium text-link">
                     <TrendingUp className="size-5" aria-hidden="true" /> Featured movie
                   </p>
-                  <h2 className="mb-4 text-4xl font-bold tracking-tight md:text-5xl lg:text-6xl">{movie.title}</h2>
-                  <p className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-foreground/80">
-                    {movie.duration_minutes && (
-                      <span className="flex items-center gap-1">
-                        <Clock className="size-4" aria-hidden="true" /> {movie.duration_minutes} min
-                      </span>
-                    )}
-                    {movie.genre && <span>{movie.genre}</span>}
-                    {movie.language && <span>{movie.language}</span>}
+                  <h2 className="mb-4 text-4xl font-bold tracking-tight text-balance md:text-5xl lg:text-6xl">{movie.title}</h2>
+                  <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+                    {[movie.duration_minutes && `${movie.duration_minutes} min`, movie.genre, movie.language].filter(Boolean).map((fact) => (
+                      <span key={fact} className="rounded-md bg-white/15 px-2.5 py-1 font-medium">{fact}</span>
+                    ))}
                   </p>
-                  {movie.description && <p className="mb-6 line-clamp-2 text-foreground/90">{movie.description}</p>}
-                  <Button size="lg" className="min-h-11" asChild>
-                    <Link to={`/movies/${movie.movie_id}`} aria-label={`Book tickets for ${movie.title}`}>
-                      Book tickets <ChevronRight />
-                    </Link>
-                  </Button>
+                  {movie.description && <p className="mb-6 line-clamp-2 max-w-xl text-lg text-foreground/90">{movie.description}</p>}
+                  <p className="flex flex-wrap items-center gap-4">
+                    <Button size="lg" className="min-h-12 text-base" asChild>
+                      <Link to={`/movies/${movie.movie_id}`} aria-label={`Book tickets for ${movie.title}`}>
+                        Book tickets <ChevronRight />
+                      </Link>
+                    </Button>
+                    <span className="text-foreground/90">From {rupees(movie.from_price)}</span>
+                  </p>
                 </div>
-                <div className="hidden w-56 shrink-0 overflow-hidden rounded-lg border border-white/15 lg:block xl:w-64">
-                  <Poster title={movie.title} url={movie.poster_url} />
+                <div className="hidden w-60 shrink-0 overflow-hidden rounded-lg border border-white/20 shadow-2xl shadow-black md:block lg:w-72">
+                  <Poster movie={movie} />
                 </div>
               </div>
             </div>
@@ -96,20 +95,33 @@ export function Featured({ movies }: { movies: MovieSummary[] }) {
         </div>
       </div>
       {several && (
-        <div className="absolute inset-x-0 bottom-3 container mx-auto flex items-center gap-1 px-4">
-          <Button size="icon" className={ROUND} variant="ghost" aria-label={paused ? "Play slides" : "Pause slides"} onClick={() => setPaused(!paused)}>
-            {paused ? <Play /> : <Pause />}
+        <>
+          <Button size="icon" className={cn(ROUND, "left-4")} variant="ghost" aria-label="Previous movie" onClick={() => carousel?.scrollPrev()}>
+            <ChevronLeft className="size-6!" />
           </Button>
-          <Button size="icon" className={ROUND} variant="ghost" aria-label="Previous movie" onClick={() => carousel?.scrollPrev()}>
-            <ChevronLeft />
+          <Button size="icon" className={cn(ROUND, "right-4")} variant="ghost" aria-label="Next movie" onClick={() => carousel?.scrollNext()}>
+            <ChevronRight className="size-6!" />
           </Button>
-          <Button size="icon" className={ROUND} variant="ghost" aria-label="Next movie" onClick={() => carousel?.scrollNext()}>
-            <ChevronRight />
-          </Button>
-          <span className="ml-2 text-sm text-foreground/80" aria-live={paused ? "polite" : "off"}>
-            {current + 1} of {movies.length}
-          </span>
-        </div>
+          <div className="absolute inset-x-0 bottom-2 flex items-center justify-center">
+            <Button size="icon" className="size-10" variant="ghost" aria-label={paused ? "Play slides" : "Pause slides"} onClick={() => setPaused(!paused)}>
+              {paused ? <Play /> : <Pause />}
+            </Button>
+            {movies.map((movie, index) => (
+              <button
+                key={movie.movie_id}
+                aria-label={`Show ${movie.title}`}
+                aria-current={index === current}
+                onClick={() => carousel?.scrollTo(index)}
+                className="group/dot grid h-10 w-8 place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-link focus-visible:outline-none"
+              >
+                <span className="h-1.5 w-5 rounded-full bg-white/40 transition-colors group-aria-[current=true]/dot:bg-white" />
+              </button>
+            ))}
+          </div>
+          <p className="sr-only" aria-live={paused ? "polite" : "off"}>
+            {current + 1} of {movies.length}: {movies[current]?.title}
+          </p>
+        </>
       )}
     </section>
   );
@@ -117,10 +129,25 @@ export function Featured({ movies }: { movies: MovieSummary[] }) {
 
 function Backdrop({ movie }: { movie: MovieSummary }) {
   const [broken, setBroken] = useState(false);
+  const Motif = motifOf(movie);
+  // A poster is too narrow to fill a banner sharply, so it is only used blurred.
   const picture = movie.banner_url ?? movie.poster_url;
-  return picture && !broken ? (
-    <img src={picture} alt="" onError={() => setBroken(true)} className="absolute inset-0 size-full object-cover" />
-  ) : (
-    <div className={cn("absolute inset-0 bg-linear-to-bl", tintOf(movie.title))} />
+  return (
+    <div className="absolute inset-0 overflow-hidden">
+      {picture && !broken ? (
+        <img
+          src={picture}
+          alt=""
+          onError={() => setBroken(true)}
+          className={cn("size-full object-cover", !movie.banner_url && "scale-110 blur-xl")}
+        />
+      ) : (
+        <div className={cn("size-full bg-linear-to-br", tintOf(movie))}>
+          <Motif className="absolute top-1/2 left-1/2 h-auto w-[34rem] -translate-1/2 text-white/8" strokeWidth={0.75} />
+        </div>
+      )}
+      <div className="absolute inset-0 bg-black/35" />
+      <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-transparent md:bg-linear-to-r md:from-black/60" />
+    </div>
   );
 }
