@@ -17,7 +17,7 @@
 CineBook is a full-stack movie booking platform built for both audience members and theater agencies.
 Users can browse movies by city, view screening details, and book seats, while agencies can manage their theaters, screens, movies, and screenings from a dedicated dashboard.
 
-The project is designed as a clean, local-first web app with a static frontend and a Flask + MySQL backend API.
+The project is designed as a clean, local-first web app with a static frontend served by a Flask + MySQL backend.
 
 ## Highlights
 
@@ -26,12 +26,12 @@ The project is designed as a clean, local-first web app with a static frontend a
 - Select seats and create bookings for logged-in users.
 - Register and log in as either a user or an agency.
 - Manage theaters, screens, movies, and screenings from the agency dashboard.
-- Uses session-based authentication with credentialed CORS support.
+- Uses session-based authentication.
 
 ## Tech Stack
 
 - Frontend: HTML, CSS, JavaScript
-- Backend: Flask, Flask-CORS, MySQL Connector
+- Backend: Flask, MySQL Connector
 - Auth: Flask sessions, Werkzeug password hashing
 - Database: MySQL
 
@@ -39,18 +39,17 @@ The project is designed as a clean, local-first web app with a static frontend a
 
 ```text
 .
-├── index.html
-├── styles.css
-├── app.js
-├── app.v2.js
-├── README.md
+├── index.html, styles.css, app.js   the site
+├── app.v2.js                        older version, not used by the site
 ├── backend/
-│   ├── app.py
-│   ├── init_db.sql
-│   ├── test_app.py
-│   └── test/
-│       └── test_movie_set.py
-└── logs.txt
+│   ├── app.py                       starts the server
+│   ├── cinebook/                    the API, one file per area
+│   ├── init_db.sql                  creates the database (deletes existing data)
+│   ├── seed_demo.py                 adds demo accounts, movies and shows
+│   ├── seed_tmdb.py                 adds popular movies from TMDB
+│   └── tests/                       backend tests
+├── e2e/                             browser tests
+└── scripts/dev.sh                   one-command setup on Linux
 ```
 
 ## Features
@@ -73,64 +72,51 @@ The project is designed as a clean, local-first web app with a static frontend a
 
 ## Setup
 
-### Prerequisites
+### Linux, in one command
 
-- Python 3.13+
-- MySQL server
-- A modern browser
-
-### 1. Clone the repository
+Needs Python 3.13+ and MariaDB (`sudo apt-get install -y mariadb-server`).
 
 ```bash
-git clone https://github.com/Kenta145/CineBook.git
-cd CineBook
+scripts/dev.sh run
 ```
 
-### 2. Create and activate the Python environment
+This keeps its own database in `.dev/`, adds demo data and serves the site on
+`http://127.0.0.1:5000`. Log in as `user@example.com` (customer) or
+`agency@example.com` (agency) with the password `demo-password`.
+
+### Windows, macOS, or your own MySQL
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
-```
-
-### 3. Install backend dependencies
-
-```bash
-pip install flask flask-cors mysql-connector-python werkzeug
-```
-
-### 4. Configure MySQL
-
-Create a database named `cinema1`, then import the schema and seed data from `backend/init_db.sql`.
-
-You can also override backend settings with environment variables:
-
-- `MYSQL_HOST`
-- `MYSQL_USER`
-- `MYSQL_PASSWORD`
-- `MYSQL_DB`
-- `SECRET_KEY`
-
-### 5. Run the backend
-
-```bash
+.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
+pip install -r backend/requirements.txt
+mysql -u root -p < backend/init_db.sql   # WARNING: deletes existing CineBook data
+python backend/seed_demo.py              # optional demo data
 python backend/app.py
 ```
 
-The API runs on `http://127.0.0.1:5000` by default.
+In PowerShell, load the database with `cmd /c "mysql -u root -p < backend\init_db.sql"`.
+Then open `http://127.0.0.1:5000`.
 
-### 6. Run the frontend
+### Settings
 
-Serve the repository root as a static site:
+Set these as environment variables:
+
+| Name | Default | Notes |
+|---|---|---|
+| `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_DB` | `localhost`, `3306`, `root`, `cinema1` | |
+| `MYSQL_PASSWORD` | `root` | Required in production |
+| `SECRET_KEY` | random at each start | Signs logins. Required in production |
+| `CINEBOOK_ENV` | | `production` requires the secrets above and HTTPS |
+| `FLASK_DEBUG` | off | `1` for auto-reload. Never use it on a public server |
+| `TMDB_API_KEY` | | Only for `seed_tmdb.py` |
+
+## Tests
 
 ```bash
-python -m http.server 8000
-```
-
-Then open:
-
-```text
-http://127.0.0.1:8000/index.html
+scripts/dev.sh test        # backend, on separate test databases
+npm install && npx playwright install chromium
+npm run test:browser       # needs the site running, with demo data
 ```
 
 ## API Endpoints
@@ -138,6 +124,7 @@ http://127.0.0.1:8000/index.html
 Some of the core endpoints exposed by the backend:
 
 - `GET /movies`
+- `GET /movies/<movie_id>` (optional `?city_id=`)
 - `GET /movies/by_city/<city_id>`
 - `GET /cities`
 - `GET /screenings/<screening_id>/booked_seats`
@@ -145,13 +132,15 @@ Some of the core endpoints exposed by the backend:
 - `POST /user/login`
 - `POST /agency/register`
 - `POST /agency/login`
+- `GET /session`
+- `POST /logout`
 - `POST /bookings`
 - `GET /user/bookings`
 
 ## Notes
 
-- The frontend expects the backend API to run at `http://127.0.0.1:5000`.
-- Sessions are used for authentication, so the browser must allow credentials between frontend and backend during local development.
+- Show times are the theater's local time (India), and are sent without a time zone.
+- Login attempts are limited per address and per server process.
 - The application is intended for development and presentation purposes.
 
 ## Contact

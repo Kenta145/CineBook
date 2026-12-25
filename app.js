@@ -1,6 +1,5 @@
 
 
-const API_BASE_URL = 'http://127.0.0.1:5000';
 const USD_TO_INR_RATE = 83;
 
 let state = { movies: [], currentUser: null, currentAgency: null };
@@ -8,26 +7,45 @@ let state = { movies: [], currentUser: null, currentAgency: null };
 document.addEventListener('DOMContentLoaded', init);
 
 async function init() {
-    loadSessionData();
+    await loadSession();
     updateUIs();
     setupEventListeners();
     await renderPage('home');
 }
 
+// Anything typed by a user or agency must go through this before it is put in the page.
+function esc(value) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(value ?? '').replace(/[&<>"']/g, character => entities[character]);
+}
+
+function posterUrl(movie) {
+    if (movie.poster_url) return esc(movie.poster_url);
+    const title = esc(movie.title || movie.movie_title);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#2b2b33"/><text x="200" y="300" fill="#fff" font-family="sans-serif" font-size="28" text-anchor="middle" textLength="${Math.min(340, title.length * 16)}" lengthAdjust="spacingAndGlyphs">${title}</text></svg>`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 async function apiFetch(endpoint, options = {}) {
-    options.credentials = 'include';
     if (options.body) options.headers = { 'Content-Type': 'application/json', ...options.headers };
-    const response = await fetch(API_BASE_URL + endpoint, options);
+    const response = await fetch(endpoint, options);
     const result = await response.json().catch(() => ({}));
+    if (response.status === 401 && (state.currentUser || state.currentAgency)) {
+        // The login ended on the server, so stop showing the person as logged in.
+        state.currentUser = null;
+        state.currentAgency = null;
+        updateUIs();
+    }
     if (!response.ok) throw new Error(result.error || `Request failed with status ${response.status}`);
     return result;
 }
 
-function loadSessionData() {
-    const user = localStorage.getItem('currentUser');
-    if (user) state.currentUser = JSON.parse(user);
-    const agency = localStorage.getItem('currentAgency');
-    if (agency) state.currentAgency = JSON.parse(agency);
+async function loadSession() {
+    try {
+        const session = await apiFetch('/session');
+        state.currentUser = session.user;
+        state.currentAgency = session.agency;
+    } catch (error) { console.error('Could not check who is logged in:', error); }
 }
 
 function updateUIs() {
@@ -39,13 +57,13 @@ function updateUIs() {
             <li><a href="#" data-page="manageTheaters">Theaters</a></li>
             <li><a href="#" data-page="manageMovies">Movies</a></li>
             <li><a href="#" data-page="manageScreenings">Screenings</a></li>
-            <li><a href="#" data-page="logout">Logout (${state.currentAgency.name})</a></li>
+            <li><a href="#" data-page="logout">Logout (${esc(state.currentAgency.name)})</a></li>
         `;
     } else {
         navHTML = `
             <li><a href="#" data-page="home">Home</a></li>
             ${state.currentUser ? `<li><a href="#" data-page="bookings">My Bookings</a></li>` : ''}
-            ${state.currentUser ? `<li><a href="#" data-page="logout">Logout (${state.currentUser.name})</a></li>` : `<li><a href="#" data-action="openAuthModal">Login / Register</a></li>`}
+            ${state.currentUser ? `<li><a href="#" data-page="logout">Logout (${esc(state.currentUser.name)})</a></li>` : `<li><a href="#" data-action="openAuthModal">Login / Register</a></li>`}
         `;
     }
     navLinks.innerHTML = navHTML;
@@ -65,7 +83,8 @@ function setupEventListeners() {
         }
         if (actionBtn) {
             e.preventDefault();
-            if (actionBtn.dataset.action === 'openAuthModal') renderAuthModal();
+            const actions = { openAuthModal: renderAuthModal, cancelBooking, deleteTheater, deleteMovieFromAgency, deleteScreening };
+            actions[actionBtn.dataset.action]?.(actionBtn.dataset.id);
         }
         if (movieCard) {
             renderMovieDetailsPage(movieCard.dataset.movieId);
@@ -114,29 +133,31 @@ function updateActiveNav(currentPage) {
 function showModal(title, content) {
     const modal = document.getElementById('universalModal');
     const modalContent = document.getElementById('modalContent');
-    modalContent.innerHTML = `<div class="modal-header"><h2 class="section-title">${title}</h2><span class="close-button">&times;</span></div><div class="modal-body">${content}</div><div class="message-area"></div>`;
+    modalContent.innerHTML = `<div class="modal-header"><h2 class="section-title">${esc(title)}</h2><span class="close-button">&times;</span></div><div class="modal-body">${content}</div><div class="message-area"></div>`;
     modal.style.display = 'flex';
 }
 
 function showMessageInModal(text, type = 'error') {
     const messageArea = document.querySelector('#universalModal .message-area');
-    if (messageArea) messageArea.innerHTML = `<p class="${type}-message">${text}</p>`;
+    if (messageArea) messageArea.innerHTML = `<p class="${type}-message">${esc(text)}</p>`;
 }
 
 function formatDate(dateString) {
     if (!dateString) return 'N/A';
     const date = new Date(dateString);
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const year = date.getUTCFullYear();
-    const hours = String(date.getUTCHours()).padStart(2, '0');
-    const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
     return `${day}/${month}/${year} ${hours}:${minutes}`;
 }
 
 // --- Authentication ---
-function handleLogout() {
-    localStorage.clear();
+async function handleLogout() {
+    try {
+        await apiFetch('/logout', { method: 'POST' });
+    } catch (error) { alert(`Could not log out: ${error.message}`); return; }
     state.currentUser = null;
     state.currentAgency = null;
     updateUIs();
@@ -187,7 +208,7 @@ function renderLoginRegisterForms(authType, mode = 'login') {
             <form id="register-form">
                 <div class="form-group"><label>${isUser ? 'Username' : 'Agency Name'}</label><input type="text" name="name" required></div>
                 <div class="form-group"><label>Email</label><input type="email" name="email" required></div>
-                <div class="form-group"><label>Password</label><input type="password" name="password" required></div>
+                <div class="form-group"><label>Password</label><input type="password" name="password" minlength="8" placeholder="At least 8 characters" required></div>
                 <button type="submit" class="btn" style="width:100%">Register</button>
             </form>
         </div>`;
@@ -221,17 +242,17 @@ async function handleAuthSubmit(event, authType, authMode) {
         if (authMode === 'login') {
             if (authType === 'user') {
                 state.currentUser = { id: result.user_id, name: result.username };
-                localStorage.setItem('currentUser', JSON.stringify(state.currentUser));
+                state.currentAgency = null;
             } else {
                 state.currentAgency = { id: result.agency_id, name: result.agency_name };
-                localStorage.setItem('currentAgency', JSON.stringify(state.currentAgency));
+                state.currentUser = null;
             }
             document.getElementById('universalModal').style.display = 'none';
             updateUIs();
             await renderPage(authType === 'user' ? 'home' : 'agencyDashboard');
         } else {
-            showMessageInModal('Registration successful! Please login.', 'success');
             renderLoginRegisterForms(authType, 'login');
+            showMessageInModal('Registration successful! Please login.', 'success');
         }
     } catch (error) { showMessageInModal(error.message); }
 }
@@ -256,15 +277,15 @@ async function fetchMoviesAndRender(cityId) {
         }
         moviesGrid.innerHTML = movies.map(movie => `
             <div class="movie-card" data-movie-id="${movie.movie_id}">
-                <img src="${movie.poster_url || 'https://via.placeholder.com/400x600'}" alt="${movie.title}" class="movie-poster">
+                <img src="${posterUrl(movie)}" alt="${esc(movie.title)}" class="movie-poster">
                 <div class="movie-card-overlay">
-                    <h3 class="movie-title">${movie.title}</h3>
-                    <p class="movie-genre">${movie.genre || 'N/A'}</p>
+                    <h3 class="movie-title">${esc(movie.title)}</h3>
+                    <p class="movie-genre">${esc(movie.genre || 'N/A')}</p>
                     <button class="btn btn-secondary">View Details</button>
                 </div>
             </div>`).join('');
     } catch (error) {
-        moviesGrid.innerHTML = `<p class="error-message">Error: ${error.message}</p>`;
+        moviesGrid.innerHTML = `<p class="error-message">Error: ${esc(error.message)}</p>`;
     }
 }
 
@@ -285,7 +306,7 @@ async function populateCityDropdown(selectId) {
     if (!citySelect) return;
     try {
         const cities = await apiFetch('/cities');
-        citySelect.innerHTML = '<option value="" style="color: var(--text-secondary); background-color: var(--dark-bg);">All Cities</option>' + cities.map(city => `<option value="${city.city_id}" style="color: var(--primary-color); background-color: var(--dark-bg);">${city.name}</option>`).join('');
+        citySelect.innerHTML = '<option value="" style="color: var(--text-secondary); background-color: var(--dark-bg);">All Cities</option>' + cities.map(city => `<option value="${city.city_id}" style="color: var(--primary-color); background-color: var(--dark-bg);">${esc(city.name)}</option>`).join('');
         const storedCityId = localStorage.getItem('selectedCityId');
         if (storedCityId) citySelect.value = storedCityId;
     } catch (error) { console.error("Error populating cities:", error); }
@@ -293,22 +314,13 @@ async function populateCityDropdown(selectId) {
 async function renderMovieDetailsPage(movieId) {
     const mainContent = document.getElementById('mainContent');
     mainContent.innerHTML = `<h1>Loading...</h1>`;
-    let movie = state.movies.find(m => m.movie_id == movieId);
-    if (!movie || !movie.screenings) {
-        try {
-            const cityId = localStorage.getItem('selectedCityId');
-            if(!cityId) {
-                 mainContent.innerHTML = `<p class="error-message">Please select a city to see movie details.</p>`;
-                 return;
-            }
-            const movies = await apiFetch(`/movies/by_city/${cityId}`);
-            state.movies = movies;
-            movie = state.movies.find(m => m.movie_id == movieId);
-            if (!movie) throw new Error("Movie not found in this city.");
-        } catch(error) {
-             mainContent.innerHTML = `<p class="error-message">${error.message}</p>`;
-             return;
-        }
+    const cityId = localStorage.getItem('selectedCityId');
+    let movie;
+    try {
+        movie = await apiFetch(`/movies/${movieId}${cityId ? `?city_id=${cityId}` : ''}`);
+    } catch (error) {
+        mainContent.innerHTML = `<p class="error-message">${esc(error.message)}</p>`;
+        return;
     }
     let startingPrice = "N/A";
     if (movie.screenings && movie.screenings.length > 0) {
@@ -320,29 +332,30 @@ async function renderMovieDetailsPage(movieId) {
         if (!acc[date]) {
             acc[date] = {};
         }
-        if (!acc[date][screening.theater_name]) {
-            acc[date][screening.theater_name] = [];
+        const theater = `${screening.theater_name}, ${screening.city_name}`;
+        if (!acc[date][theater]) {
+            acc[date][theater] = [];
         }
-        acc[date][screening.theater_name].push(screening);
+        acc[date][theater].push(screening);
         return acc;
     }, {});
 
     mainContent.innerHTML = `
         <div class="movie-detail-container">
-            <div class="back-link"><button class="btn btn-secondary" onclick="renderPage('home')"><i class="fas fa-arrow-left"></i> Back to Movies</button></div>
+            <div class="back-link"><button class="btn btn-secondary" data-page="home"><i class="fas fa-arrow-left"></i> Back to Movies</button></div>
             <div class="movie-detail-layout">
                 <div class="movie-detail-left">
-                    <img src="${movie.poster_url || 'https://via.placeholder.com/400x600'}" alt="${movie.title}" class="movie-detail-poster">
+                    <img src="${posterUrl(movie)}" alt="${esc(movie.title)}" class="movie-detail-poster">
                 </div>
                 <div class="movie-detail-right">
                     <div class="movie-detail-info">
-                        <h1>${movie.title}</h1>
+                        <h1>${esc(movie.title)}</h1>
                         <div class="movie-badges">
                             <span class="badge"><i class="fas fa-clock"></i> ${movie.duration_minutes || 'N/A'} min</span>
-                            <span class="badge"><i class="fas fa-tag"></i> ${movie.genre || 'N/A'}</span>
+                            <span class="badge"><i class="fas fa-tag"></i> ${esc(movie.genre || 'N/A')}</span>
                             <span class="badge"><i class="fas fa-rupee-sign"></i> Starts from ${startingPrice}</span>
                         </div>
-                        <p class="movie-description">${movie.description || 'No description available.'}</p>
+                        <p class="movie-description">${esc(movie.description) || 'No description available.'}</p>
                     </div>
                     <div class="showtimes-section">
                         <h2>Select Showtime</h2>
@@ -352,10 +365,10 @@ async function renderMovieDetailsPage(movieId) {
                                     <h3>${date}</h3>
                                     ${Object.entries(theaters).map(([theater, screenings]) => `
                                         <div class="showtime-theater-group">
-                                            <h4>${theater}</h4>
+                                            <h4>${esc(theater)}</h4>
                                             <div class="showtime-buttons">
                                                 ${screenings.map(s => `
-                                                    <button class="showtime-btn" data-screening-id="${s.screening_id}" data-start-time="${s.start_time}" data-price="${s.price}" data-theater-name="${s.theater_name}">
+                                                    <button class="showtime-btn" data-screening-id="${s.screening_id}">
                                                         ${new Date(s.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                                     </button>
                                                 `).join('')}
@@ -377,7 +390,8 @@ async function renderMovieDetailsPage(movieId) {
         btn.onclick = () => {
             mainContent.querySelectorAll('.showtime-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            selectedShowtime = { id: btn.dataset.screeningId, time: btn.dataset.startTime, price: parseFloat(btn.dataset.price), theaterName: btn.dataset.theaterName };
+            const show = movie.screenings.find(s => s.screening_id == btn.dataset.screeningId);
+            selectedShowtime = { id: show.screening_id, time: show.start_time, price: parseFloat(show.price), theaterName: show.theater_name, capacity: show.capacity };
             document.getElementById('proceed-to-seats-btn').disabled = false;
         };
     });
@@ -387,6 +401,16 @@ async function renderMovieDetailsPage(movieId) {
         renderSeatSelection(movie, selectedShowtime);
     };
 }
+// Rows of ten: A1-A10 ... Z1-Z10, AA1 ... The server checks seats with the same
+// layout (backend/cinebook/seats.py).
+function seatLabel(index) {
+    let letters = '';
+    for (let row = Math.floor(index / 10) + 1; row > 0; row = Math.floor((row - 1) / 26)) {
+        letters = String.fromCharCode(65 + (row - 1) % 26) + letters;
+    }
+    return `${letters}${index % 10 + 1}`;
+}
+
 async function renderSeatSelection(movie, showtime) {
     const mainContent = document.getElementById('mainContent');
     mainContent.innerHTML = `<h1>Loading seats...</h1>`;
@@ -395,8 +419,8 @@ async function renderSeatSelection(movie, showtime) {
         const bookedSeats = await apiFetch(`/screenings/${showtime.id}/booked_seats`);
         mainContent.innerHTML = `
             <div class="seat-selection-container">
-                <div class="back-link"><button class="btn btn-secondary" onclick="renderMovieDetailsPage(${movie.movie_id})"><i class="fas fa-arrow-left"></i> Back</button></div>
-                <h2 class="section-title">${movie.title} - ${formatDate(showtime.time)}</h2>
+                <div class="back-link"><button class="btn btn-secondary" data-movie-id="${movie.movie_id}"><i class="fas fa-arrow-left"></i> Back</button></div>
+                <h2 class="section-title">${esc(movie.title)} - ${formatDate(showtime.time)}</h2>
                 <div class="screen-view">
                     <div class="screen"></div>
                 </div>
@@ -419,12 +443,12 @@ async function renderSeatSelection(movie, showtime) {
                 </div>
             </div>`;
         const seatsContainer = document.getElementById('seats-container');
-        for (let r = 0; r < 8; r++) {
+        for (let first = 0; first < showtime.capacity; first += 10) {
             const row = document.createElement('div');
             row.classList.add('seat-row');
-            for (let s = 1; s <= 10; s++) {
+            for (let s = 1; s <= Math.min(10, showtime.capacity - first); s++) {
                 const seat = document.createElement('div');
-                const seatNumber = `${String.fromCharCode(65 + r)}${s}`;
+                const seatNumber = seatLabel(first + s - 1);
                 seat.classList.add('seat');
                 seat.dataset.seatNumber = seatNumber;
 
@@ -453,15 +477,18 @@ async function renderSeatSelection(movie, showtime) {
             seatsContainer.appendChild(row);
         }
         document.getElementById('confirm-booking-btn').onclick = () => confirmBooking(movie, showtime, selectedSeats);
-    } catch (error) { mainContent.innerHTML = `<p class="error-message">Error loading seats: ${error.message}</p>`; }
+    } catch (error) { mainContent.innerHTML = `<p class="error-message">Error loading seats: ${esc(error.message)}</p>`; }
 }
 
 async function confirmBooking(movie, showtime, seats) {
     if (seats.length === 0) { alert('Please select at least one seat.'); return; }
     try {
-        await apiFetch('/bookings', { method: 'POST', body: JSON.stringify({ user_id: state.currentUser.id, screening_id: showtime.id, seats: seats }) });
-        renderTicket({ movieTitle: movie.title, theaterName: showtime.theaterName, startTime: showtime.time, seats: seats, totalAmount: seats.length * showtime.price });
-    } catch (error) { alert(`Booking failed: ${error.message}`); }
+        const booking = await apiFetch('/bookings', { method: 'POST', body: JSON.stringify({ screening_id: showtime.id, seats: seats }) });
+        renderTicket({ bookingIds: booking.booking_ids, movieTitle: movie.title, theaterName: showtime.theaterName, startTime: showtime.time, seats: seats, totalAmount: seats.length * showtime.price });
+    } catch (error) {
+        alert(`Booking failed: ${error.message}`);
+        if (state.currentUser) renderSeatSelection(movie, showtime); // shows which seats are now taken
+    }
 }
 
 function renderTicket(details) {
@@ -475,19 +502,17 @@ function renderTicket(details) {
                 </div>
                 <div class="ticket-body">
                     <div class="ticket-details">
-                        <div class="ticket-row"><span>Movie:</span><span>${details.movieTitle}</span></div>
-                        <div class="ticket-row"><span>Theater:</span><span>${details.theaterName}</span></div>
+                        <div class="ticket-row"><span>Booking no.:</span><span>${details.bookingIds.map(id => `#${id}`).join(', ')}</span></div>
+                        <div class="ticket-row"><span>Movie:</span><span>${esc(details.movieTitle)}</span></div>
+                        <div class="ticket-row"><span>Theater:</span><span>${esc(details.theaterName)}</span></div>
                         <div class="ticket-row"><span>Date & Time:</span><span>${formatDate(details.startTime)}</span></div>
                         <div class="ticket-row"><span>Seats:</span><span>${details.seats.join(', ')}</span></div>
                         <div class="ticket-row total"><span>Total:</span><span>₹${(details.totalAmount * USD_TO_INR_RATE).toFixed(2)}</span></div>
                     </div>
-                    <div class="ticket-qr">
-                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=BookingID-12345" alt="QR Code">
-                    </div>
                 </div>
                 <div class="ticket-actions">
-                    <button class="btn" onclick="renderPage('home')">Back to Home</button>
-                    <button class="btn btn-secondary" onclick="renderPage('bookings')">View My Bookings</button>
+                    <button class="btn" data-page="home">Back to Home</button>
+                    <button class="btn btn-secondary" data-page="bookings">View My Bookings</button>
                 </div>
                 <div class="ticket-rip"></div>
             </div>
@@ -514,19 +539,19 @@ async function renderBookingsPage() {
         listEl.innerHTML = Object.values(grouped).map(b => `
             <div class="mgmt-card">
                 <div class="mgmt-card-content">
-                    <img src="${b.poster_url || 'https://via.placeholder.com/80x120'}" alt="${b.movie_title}" style="height: 120px; width: 80px; object-fit: cover; border-radius: 4px;">
+                    <img src="${posterUrl(b)}" alt="${esc(b.movie_title)}" style="height: 120px; width: 80px; object-fit: cover; border-radius: 4px;">
                     <div class="mgmt-card-details">
-                        <h4>${b.movie_title}</h4>
-                        <p>${b.theater_name}</p>
+                        <h4>${esc(b.movie_title)}</h4>
+                        <p>${esc(b.theater_name)}</p>
                         <p>${formatDate(b.start_time)}</p>
                         <p>Seats: ${b.seats.sort().join(', ')}</p>
                     </div>
                     <div class="mgmt-card-actions">
-                        <button class="btn-danger" onclick="cancelBooking(${b.booking_id})">Cancel</button>
+                        <button class="btn-danger" data-action="cancelBooking" data-id="${b.booking_id}">Cancel</button>
                     </div>
                 </div>
             </div>`).join('');
-    } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${error.message}</p>`; }
+    } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${esc(error.message)}</p>`; }
 }
 
 async function cancelBooking(bookingId) {
@@ -536,16 +561,16 @@ async function cancelBooking(bookingId) {
         await renderBookingsPage();
     } catch (error) { alert(`Error: ${error.message}`); }
 }
-function renderAgencyDashboard() { if (!state.currentAgency) { renderPage('home'); return; } document.getElementById('mainContent').innerHTML = ` <h1 class="section-title">Welcome, ${state.currentAgency.name}</h1> <p>Use the navigation above to manage your content.</p> `; }
+function renderAgencyDashboard() { if (!state.currentAgency) { renderPage('home'); return; } document.getElementById('mainContent').innerHTML = ` <h1 class="section-title">Welcome, ${esc(state.currentAgency.name)}</h1> <p>Use the navigation above to manage your content.</p> `; }
 async function renderManageTheatersPage() { if (!state.currentAgency) { renderPage('home'); return; } document.getElementById('mainContent').innerHTML = ` <div class="management-header"> <h2 class="section-title">Your Theaters</h2> <button id="add-btn" class="btn">Add Theater</button> </div> <div class="management-list" id="item-list"></div> `; document.getElementById('add-btn').onclick = () => renderTheaterModal(); await loadTheaters(); }
-async function loadTheaters() { const listEl = document.getElementById('item-list'); listEl.innerHTML = `<p>Loading...</p>`; try { const theaters = await apiFetch('/agency/theaters'); if (theaters.length === 0) { listEl.innerHTML = '<p>No theaters found.</p>'; return; } listEl.innerHTML = theaters.map(t => `<div class="mgmt-card"><div class="mgmt-card-content"><div class="mgmt-card-details"><div class="mgmt-card-text"><h4>${t.name}</h4><p>${t.address}, ${t.city_name}</p></div></div><div class="mgmt-card-actions"><button class="btn-danger" onclick="deleteTheater(${t.theater_id})">Delete</button></div></div></div>`).join(''); } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${error.message}</p>`; } }
+async function loadTheaters() { const listEl = document.getElementById('item-list'); listEl.innerHTML = `<p>Loading...</p>`; try { const theaters = await apiFetch('/agency/theaters'); if (theaters.length === 0) { listEl.innerHTML = '<p>No theaters found.</p>'; return; } listEl.innerHTML = theaters.map(t => `<div class="mgmt-card"><div class="mgmt-card-content"><div class="mgmt-card-details"><div class="mgmt-card-text"><h4>${esc(t.name)}</h4><p>${esc(t.address)}, ${esc(t.city_name)}</p></div></div><div class="mgmt-card-actions"><button class="btn-danger" data-action="deleteTheater" data-id="${t.theater_id}">Delete</button></div></div></div>`).join(''); } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${esc(error.message)}</p>`; } }
 async function renderTheaterModal() { const formContent = ` <form id="theater-form"> <div class="form-group"><label>Theater Name</label><input type="text" name="name" required></div> <div class="form-group"><label>Address</label><input type="text" name="address" required></div> <div class="form-group"><label>City</label><select name="city_id" id="modal-city-select" required></select></div> <button type="submit" class="btn" style="width:100%">Add Theater</button> </form> `; showModal('Add New Theater', formContent); await populateCityDropdown('modal-city-select'); document.getElementById('theater-form').onsubmit = async (e) => { e.preventDefault(); const data = Object.fromEntries(new FormData(e.target).entries()); try { await apiFetch('/agency/theaters', { method: 'POST', body: JSON.stringify(data) }); document.getElementById('universalModal').style.display = 'none'; await loadTheaters(); } catch (error) { showMessageInModal(error.message); } }; }
 async function deleteTheater(theaterId) { if (!confirm('This will delete the theater and all its screens and screenings. Are you sure?')) return; try { await apiFetch(`/agency/theaters/${theaterId}`, { method: 'DELETE' }); await loadTheaters(); } catch (error) { alert(`Error: ${error.message}`); } }
 async function renderManageMoviesPage() { if (!state.currentAgency) { renderPage('home'); return; } document.getElementById('mainContent').innerHTML = ` <div class="management-header"><h2 class="section-title">Your Movie Catalog</h2><button id="add-btn" class="btn">Add Movie</button></div> <div class="management-list" id="item-list" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));"></div> `; document.getElementById('add-btn').onclick = () => renderMovieModal(); await loadAgencyMovies(); }
-async function loadAgencyMovies() { const listEl = document.getElementById('item-list'); listEl.innerHTML = `<p>Loading...</p>`; try { const movies = await apiFetch('/agency/movies'); if (movies.length === 0) { listEl.innerHTML = '<p>No movies found.</p>'; return; } listEl.innerHTML = movies.map(m => ` <div class="mgmt-card"><div class="mgmt-card-content" style="flex-direction:column; align-items:start;"><img src="${m.poster_url || 'https://via.placeholder.com/80x120'}" alt="${m.title}" style="width:100%; height: 250px; object-fit: cover;"><div class="mgmt-card-details" style="padding-top:1rem;"><div class="mgmt-card-text"><h4>${m.title}</h4><p>${m.genre || 'N/A'} | ${m.duration_minutes || 'N/A'} min</p></div></div><div class="mgmt-card-actions" style="width:100%;"><button class="btn-danger" onclick="deleteMovieFromAgency(${m.movie_id})" style="width:100%">Delete</button></div></div></div> `).join(''); } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${error.message}</p>`; } }
+async function loadAgencyMovies() { const listEl = document.getElementById('item-list'); listEl.innerHTML = `<p>Loading...</p>`; try { const movies = await apiFetch('/agency/movies'); if (movies.length === 0) { listEl.innerHTML = '<p>No movies found.</p>'; return; } listEl.innerHTML = movies.map(m => ` <div class="mgmt-card"><div class="mgmt-card-content" style="flex-direction:column; align-items:start;"><img src="${posterUrl(m)}" alt="${esc(m.title)}" style="width:100%; height: 250px; object-fit: cover;"><div class="mgmt-card-details" style="padding-top:1rem;"><div class="mgmt-card-text"><h4>${esc(m.title)}</h4><p>${esc(m.genre || 'N/A')} | ${m.duration_minutes || 'N/A'} min</p></div></div><div class="mgmt-card-actions" style="width:100%;"><button class="btn-danger" data-action="deleteMovieFromAgency" data-id="${m.movie_id}" style="width:100%">Delete</button></div></div></div> `).join(''); } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${esc(error.message)}</p>`; } }
 async function renderMovieModal() { const formContent = ` <form id="movie-form"> <p>Add a movie to your catalog. If it already exists, it will be linked.</p> <div class="form-group"><label>Movie Title</label><input type="text" name="title" required></div> <div class="form-group"><label>Description</label><textarea name="description"></textarea></div> <div class="form-group"><label>Genre</label><input type="text" name="genre"></div> <div class="form-group"><label>Duration (minutes)</label><input type="number" name="duration_minutes"></div> <div class="form-group"><label>Poster URL</label><input type="url" name="poster_url"></div> <button type="submit" class="btn" style="width:100%">Add Movie</button> </form>`; showModal('Add New Movie', formContent); document.getElementById('movie-form').onsubmit = async (e) => { e.preventDefault(); const data = Object.fromEntries(new FormData(e.target).entries()); try { await apiFetch('/agency/movies', { method: 'POST', body: JSON.stringify(data) }); document.getElementById('universalModal').style.display = 'none'; await loadAgencyMovies(); } catch (error) { showMessageInModal(error.message); } }; }
 async function deleteMovieFromAgency(movieId) { if (!confirm('Remove this movie from your catalog?')) return; try { await apiFetch(`/agency/movies/${movieId}`, { method: 'DELETE' }); await loadAgencyMovies(); } catch (error) { alert(`Error: ${error.message}`); } }
 async function renderManageScreeningsPage() { if (!state.currentAgency) { renderPage('home'); return; } document.getElementById('mainContent').innerHTML = ` <div class="management-header"><h2 class="section-title">Your Screenings</h2><button id="add-btn" class="btn">Add Screening</button></div> <div class="management-list" id="item-list"></div> `; document.getElementById('add-btn').onclick = () => renderScreeningModal(); await loadAgencyScreenings(); }
-async function loadAgencyScreenings() { const listEl = document.getElementById('item-list'); listEl.innerHTML = `<p>Loading...</p>`; try { const screenings = await apiFetch('/agency/screenings'); if (screenings.length === 0) { listEl.innerHTML = '<p>No screenings found.</p>'; return; } listEl.innerHTML = screenings.map(s => ` <div class="mgmt-card"><div class="mgmt-card-content"><div class="mgmt-card-details"><div class="mgmt-card-text"><h4>${s.movie_title}</h4><p>${s.theater_name} (Screen ${s.screen_number}) | ${formatDate(s.start_time)}</p></div></div><div class="mgmt-card-actions"><button class="btn-danger" onclick="deleteScreening(${s.screening_id})">Delete</button></div></div></div> `).join(''); } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${error.message}</p>`; } }
-async function renderScreeningModal() { const formContent = ` <form id="screening-form"> <div class="form-group"><label>Movie</label><select name="movie_id" required></select></div> <div class="form-group"><label>Theater</label><select id="theater-select" name="theater_id" required></select></div> <div class="form-group"><label>Screen</label><select name="screen_id" required></select></div> <div class="form-group"><label>Start Time</label><input type="datetime-local" name="start_time" required></div> <div class="form-group"><label>Price</label><input type="number" step="0.01" name="price" required></div> <button type="submit" class="btn" style="width:100%">Add Screening</button> </form> `; showModal('Add New Screening', formContent); const movieSelect = document.querySelector('[name="movie_id"]'); const theaterSelect = document.querySelector('[name="theater_id"]'); const screenSelect = document.querySelector('[name="screen_id"]'); try { const [movies, theaters] = await Promise.all([apiFetch('/agency/movies'), apiFetch('/agency/theaters')]); movieSelect.innerHTML = '<option value="">Select Movie</option>' + movies.map(m => `<option value="${m.movie_id}">${m.title}</option>`).join(''); theaterSelect.innerHTML = '<option value="">Select Theater</option>' + theaters.map(t => `<option value="${t.theater_id}">${t.name}</option>`).join(''); } catch(e) { showMessageInModal('Could not load data.'); } theaterSelect.onchange = async () => { const theaterId = theaterSelect.value; screenSelect.innerHTML = '<option value="">Loading...</option>'; if (!theaterId) { screenSelect.innerHTML = '<option value="">Select Theater First</option>'; return; } try { const screens = await apiFetch(`/agency/theaters/${theaterId}/screens`); screenSelect.innerHTML = '<option value="">Select Screen</option>' + screens.map(s => `<option value="${s.screen_id}">Screen ${s.screen_number}</option>`).join(''); } catch (e) { screenSelect.innerHTML = '<option value="">Error</option>'; } }; document.getElementById('screening-form').onsubmit = async (e) => { e.preventDefault(); const formData = new FormData(e.target); let data = Object.fromEntries(formData.entries()); const startTime = new Date(data.start_time); const movie = state.movies.find(m => m.movie_id == data.movie_id); const movieDuration = movie ? movie.duration_minutes : 120; const endTime = new Date(startTime.getTime() + (movieDuration * 60000)); data.end_time = endTime.toISOString().slice(0, 19).replace('T', ' '); try { await apiFetch('/agency/screenings', { method: 'POST', body: JSON.stringify(data) }); document.getElementById('universalModal').style.display = 'none'; await loadAgencyScreenings(); } catch (error) { showMessageInModal(error.message); } }; }
+async function loadAgencyScreenings() { const listEl = document.getElementById('item-list'); listEl.innerHTML = `<p>Loading...</p>`; try { const screenings = await apiFetch('/agency/screenings'); if (screenings.length === 0) { listEl.innerHTML = '<p>No screenings found.</p>'; return; } listEl.innerHTML = screenings.map(s => ` <div class="mgmt-card"><div class="mgmt-card-content"><div class="mgmt-card-details"><div class="mgmt-card-text"><h4>${esc(s.movie_title)}</h4><p>${esc(s.theater_name)} (Screen ${s.screen_number}) | ${formatDate(s.start_time)}</p></div></div><div class="mgmt-card-actions"><button class="btn-danger" data-action="deleteScreening" data-id="${s.screening_id}">Delete</button></div></div></div> `).join(''); } catch (error) { listEl.innerHTML = `<p class="error-message">Error: ${esc(error.message)}</p>`; } }
+async function renderScreeningModal() { const formContent = ` <form id="screening-form"> <div class="form-group"><label>Movie</label><select name="movie_id" required></select></div> <div class="form-group"><label>Theater</label><select id="theater-select" name="theater_id" required></select></div> <div class="form-group"><label>Screen</label><select name="screen_id" required></select></div> <div class="form-group"><label>Start Time</label><input type="datetime-local" name="start_time" required></div> <div class="form-group"><label>Price in US dollars (shown to customers as ₹, at ₹${USD_TO_INR_RATE} per dollar)</label><input type="number" step="0.01" name="price" required></div> <button type="submit" class="btn" style="width:100%">Add Screening</button> </form> `; showModal('Add New Screening', formContent); const movieSelect = document.querySelector('[name="movie_id"]'); const theaterSelect = document.querySelector('[name="theater_id"]'); const screenSelect = document.querySelector('[name="screen_id"]'); try { const [movies, theaters] = await Promise.all([apiFetch('/agency/movies'), apiFetch('/agency/theaters')]); movieSelect.innerHTML = '<option value="">Select Movie</option>' + movies.map(m => `<option value="${m.movie_id}">${esc(m.title)}</option>`).join(''); theaterSelect.innerHTML = '<option value="">Select Theater</option>' + theaters.map(t => `<option value="${t.theater_id}">${esc(t.name)}</option>`).join(''); } catch(e) { showMessageInModal('Could not load data.'); } theaterSelect.onchange = async () => { const theaterId = theaterSelect.value; screenSelect.innerHTML = '<option value="">Loading...</option>'; if (!theaterId) { screenSelect.innerHTML = '<option value="">Select Theater First</option>'; return; } try { const screens = await apiFetch(`/agency/theaters/${theaterId}/screens`); screenSelect.innerHTML = '<option value="">Select Screen</option>' + screens.map(s => `<option value="${s.screen_id}">Screen ${s.screen_number}</option>`).join(''); } catch (e) { screenSelect.innerHTML = '<option value="">Error</option>'; } }; document.getElementById('screening-form').onsubmit = async (e) => { e.preventDefault(); const data = Object.fromEntries(new FormData(e.target).entries()); try { await apiFetch('/agency/screenings', { method: 'POST', body: JSON.stringify(data) }); document.getElementById('universalModal').style.display = 'none'; await loadAgencyScreenings(); } catch (error) { showMessageInModal(error.message); } }; }
 async function deleteScreening(screeningId) { if (!confirm('Are you sure you want to delete this screening?')) return; try { await apiFetch(`/agency/screenings/${screeningId}`, { method: 'DELETE' }); await loadAgencyScreenings(); } catch (error) { alert(`Error: ${error.message}`); } }

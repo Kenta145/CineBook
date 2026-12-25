@@ -1,3 +1,5 @@
+-- WARNING: running this file deletes all existing CineBook data.
+
 -- Create the database if it does not exist
 CREATE DATABASE IF NOT EXISTS cinema1;
 
@@ -8,6 +10,7 @@ USE cinema1;
 DROP TABLE IF EXISTS bookings;
 DROP TABLE IF EXISTS screenings;
 DROP TABLE IF EXISTS screens;
+DROP TABLE IF EXISTS agency_movies;
 DROP TABLE IF EXISTS movies;
 DROP TABLE IF EXISTS theaters;
 DROP TABLE IF EXISTS agencies;
@@ -99,7 +102,9 @@ CREATE TABLE screenings (
     end_time DATETIME NOT NULL,
     price DECIMAL(10, 2) NOT NULL,
     FOREIGN KEY (movie_id) REFERENCES movies(movie_id),
-    FOREIGN KEY (screen_id) REFERENCES screens(screen_id)
+    FOREIGN KEY (screen_id) REFERENCES screens(screen_id),
+    INDEX (screen_id, start_time), -- finds clashes on a screen
+    INDEX (start_time) -- finds upcoming shows
 );
 
 -- Create the bookings table (remains largely the same, now linking to screenings)

@@ -41,3 +41,6 @@ build/
 dist/
 site/
 node_modules/
+
+# Local dev database
+.dev/

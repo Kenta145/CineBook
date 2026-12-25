@@ -1,0 +1,89 @@
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from conftest import Account, make_past
+
+
+def book(account, screening_id, *seats):
+    return account.post("/bookings", json={"screening_id": screening_id, "seats": list(seats)})
+
+
+def booked(client, screening_id):
+    return client.get(f"/screenings/{screening_id}/booked_seats").json
+
+
+def test_booking_saves_the_seats_and_returns_their_ids(user, screening_id):
+    response = book(user, screening_id, "A1", "A2")
+    assert response.status_code == 201
+    assert len(response.json["booking_ids"]) == 2
+    assert booked(user, screening_id) == ["A1", "A2"]
+
+
+def test_seat_labels_continue_past_row_z():
+    from cinebook.seats import labels
+
+    everything = labels(270)
+    assert (everything[0], everything[10], everything[259], everything[269]) == ("A1", "B1", "Z10", "AA10")
+
+
+def test_booking_needs_a_login(client, screening_id):
+    assert book(client, screening_id, "A1").status_code == 401
+
+
+def test_seats_up_to_the_screen_capacity_can_be_booked(user, screening_id):
+    assert book(user, screening_id, "B10").status_code == 201
+
+
+@pytest.mark.parametrize("seat", ["C1", "H10", "ZZ999", "A0", "A11", "a1", "", None, 5, ["A1"]])
+def test_seat_that_does_not_exist_is_rejected(user, screening_id, seat):
+    assert book(user, screening_id, seat).status_code == 400
+    assert booked(user, screening_id) == []
+
+
+@pytest.mark.parametrize("seats", [[], "A1", None, ["A1", "A1"], [f"A{n}" for n in range(1, 11)] + ["B1"]])
+def test_bad_seat_list_is_rejected(user, screening_id, seats):
+    response = user.post("/bookings", json={"screening_id": screening_id, "seats": seats})
+    assert response.status_code == 400
+
+
+def test_show_that_has_started_cannot_be_booked(user, screening_id, db):
+    make_past(db, screening_id)
+    response = book(user, screening_id, "A1")
+    assert response.status_code == 409
+    assert "started" in response.json["error"]
+
+
+def test_unknown_show_is_not_found(user):
+    assert book(user, 999999, "A1").status_code == 404
+
+
+def test_taken_seat_blocks_the_whole_booking(user, screening_id):
+    book(user, screening_id, "A2")
+    response = book(user, screening_id, "A1", "A2")
+    assert response.status_code == 409
+    assert "A2" in response.json["error"]
+    assert booked(user, screening_id) == ["A2"]
+
+
+def test_many_people_racing_for_overlapping_seats(app, screening_id):
+    people = [Account(app, "user", f"racer{n}") for n in range(20)]
+    orders = [("A1", "A2") if n % 2 else ("A2", "A1") for n in range(20)]
+    with ThreadPoolExecutor(20) as pool:
+        codes = Counter(pool.map(lambda p, s: book(p, screening_id, *s).status_code, people, orders))
+    assert codes == {201: 1, 409: 19}
+
+
+def test_booking_list_shows_times_without_shifting_them(user, venue):
+    screening_id = venue.schedule("2030-01-10T10:00").json["screening_id"]
+    book(user, screening_id, "A1")
+    assert user.get("/user/bookings").json[0]["start_time"] == "2030-01-10T10:00:00"
+
+
+def test_only_the_owner_can_cancel(app, user, screening_id):
+    booking_id = book(user, screening_id, "A1").json["booking_ids"][0]
+    stranger = Account(app, "user", "stranger")
+    assert stranger.delete(f"/bookings/{booking_id}").status_code == 404
+    assert user.delete(f"/bookings/{booking_id}").status_code == 200
+    assert booked(user, screening_id) == []

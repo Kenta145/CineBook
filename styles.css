@@ -667,6 +667,11 @@ main {
     transform: rotateX(-90deg);
 }
 
+/* In the tilted seat map the row can end up in front of its own seats and take
+   their clicks, so only the seats themselves respond to the pointer. */
+.seats-grid, .seat-row { pointer-events: none; }
+.seat-row .seat { pointer-events: auto; }
+
 .seat.available:hover {
     background-color: #666670;
     transform: scale(1.15) translateZ(10px);

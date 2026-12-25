@@ -1,10 +1,10 @@
+"""Add popular movies from TMDB to the catalog. Needs TMDB_API_KEY in the environment."""
 import requests
 import mysql.connector
 import os
 
 # --- Configuration ---
-# WARNING: Do not hardcode API keys in a real application. Use environment variables.
-TMDB_API_KEY = "1e3643bac93afbd7c2d00a2dd50d7d6c"
+TMDB_API_KEY = os.environ.get("TMDB_API_KEY")
 TMDB_API_URL = "https://api.themoviedb.org/3/movie/popular"
 TMDB_IMG_URL_PREFIX = "https://image.tmdb.org/t/p/w500"
 
@@ -41,6 +41,7 @@ def get_db_connection():
     try:
         connection = mysql.connector.connect(
             host=DB_HOST,
+            port=int(os.environ.get('MYSQL_PORT', 3306)),
             user=DB_USER,
             password=DB_PASSWORD,
             database=DB_NAME
@@ -135,4 +136,6 @@ def seed_database():
     print("Seeding complete.")
 
 if __name__ == '__main__':
+    if not TMDB_API_KEY:
+        raise SystemExit('Set TMDB_API_KEY first. Get a key at https://www.themoviedb.org/settings/api')
     seed_database()
