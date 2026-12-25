@@ -47,13 +47,13 @@ def integer(data, field, label, low=1, high=2**31 - 1, default=None, required=Tr
     return value
 
 
-def price(data, field):
+def price(data, field, label="Price"):
     try:
         value = Decimal(str(data.get(field)))
     except InvalidOperation:
-        raise ApiError(400, "Price must be a number.") from None
+        raise ApiError(400, f"{label} must be a number.") from None
     if not value.is_finite() or not 0 < value <= MAX_PRICE or value != round(value, 2):
-        raise ApiError(400, "Price must be above zero, with at most two decimals.")
+        raise ApiError(400, f"{label} must be above zero, with at most two decimals.")
     return value
 
 

@@ -73,6 +73,7 @@ CREATE TABLE screens (
     theater_id INT NOT NULL,
     screen_number INT NOT NULL,
     capacity INT DEFAULT 100,
+    row_categories VARCHAR(100) NOT NULL, -- a letter per row from the front: R regular, P premium, L recliner
     FOREIGN KEY (theater_id) REFERENCES theaters(theater_id),
     UNIQUE (theater_id, screen_number) -- A screen number is unique within a theater
 );
@@ -106,7 +107,9 @@ CREATE TABLE screenings (
     screen_id INT NOT NULL,
     start_time DATETIME NOT NULL,
     end_time DATETIME NOT NULL,
-    price DECIMAL(10, 2) NOT NULL, -- rupees
+    price DECIMAL(10, 2) NOT NULL, -- rupees, for regular seats
+    premium_price DECIMAL(10, 2) NULL, -- without one, premium seats cost the regular price
+    recliner_price DECIMAL(10, 2) NULL,
     FOREIGN KEY (movie_id) REFERENCES movies(movie_id),
     FOREIGN KEY (screen_id) REFERENCES screens(screen_id),
     INDEX (screen_id, start_time), -- finds clashes on a screen
@@ -135,6 +138,8 @@ CREATE TABLE bookings (
     booking_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     status VARCHAR(50) DEFAULT 'confirmed',
     order_id INT NOT NULL,
+    category VARCHAR(10) NOT NULL DEFAULT 'regular', -- as sold, whatever the screen looks like now
+    price DECIMAL(10, 2) NOT NULL DEFAULT 0,
     FOREIGN KEY (user_id) REFERENCES users(user_id),
     FOREIGN KEY (screening_id) REFERENCES screenings(screening_id),
     FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
@@ -162,6 +167,7 @@ CREATE TABLE payments (
     status VARCHAR(20) NOT NULL DEFAULT 'pending', -- pending, paid, declined or refunded
     amount DECIMAL(12, 2) NOT NULL, -- rupees
     seats VARCHAR(1000) NOT NULL, -- like A1,A2
+    seat_details TEXT NULL, -- the type and price of each seat when the payment started, as JSON
     movie_title VARCHAR(255) NOT NULL,
     theater_name VARCHAR(255) NOT NULL,
     start_time DATETIME NOT NULL,
@@ -175,4 +181,4 @@ CREATE TABLE payments (
 
 -- Lets backend/migrate.py know what an existing database still needs
 CREATE TABLE schema_version (version INT NOT NULL);
-INSERT INTO schema_version (version) VALUES (4);
+INSERT INTO schema_version (version) VALUES (5);

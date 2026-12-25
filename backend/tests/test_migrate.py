@@ -55,7 +55,7 @@ def test_upgrade_keeps_bookings_and_turns_dollars_into_rupees_once(old, db):
     assert is_current(connection)
 
     cursor.execute("SELECT version FROM schema_version")
-    assert [row["version"] for row in cursor.fetchall()] == [2, 3, 4]
+    assert [row["version"] for row in cursor.fetchall()] == [2, 3, 4, 5]
     cursor.execute("SELECT price FROM screenings")
     assert cursor.fetchone()["price"] == 332
     cursor.execute(
@@ -66,6 +66,10 @@ def test_upgrade_keeps_bookings_and_turns_dollars_into_rupees_once(old, db):
     assert [tuple(row.values()) for row in cursor.fetchall()] == [
         (1, 664, "A1,A2"), (1, 332, "B1"), (2, 332, "C1"),
     ]
+    cursor.execute("SELECT category, price FROM bookings")
+    assert {tuple(row.values()) for row in cursor.fetchall()} == {("regular", 332)}
+    cursor.execute("SELECT row_categories FROM screens")
+    assert cursor.fetchone()["row_categories"] == "R" * 10
     assert structure(cursor, OLD_DB) == structure(db, TEST_DB)
 
 

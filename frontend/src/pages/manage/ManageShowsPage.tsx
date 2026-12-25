@@ -3,7 +3,8 @@ import { Calendar, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
 import { type AgencyShow, post, queries, remove } from "../../api";
-import { longDate, nowInIndia, rupees, time } from "../../format";
+import { longDate, nowInIndia, plural, rupees, time } from "../../format";
+import { SEAT_TYPES, TYPE_ORDER } from "../../seats";
 import { AgencyHeader, Nothing } from "../../components/agency-page";
 import { Button } from "../../components/button";
 import { Card } from "../../components/card";
@@ -85,7 +86,7 @@ function ShowCard({ show }: { show: AgencyShow }) {
             <p className="text-sm text-muted-foreground">{show.theater_name}, screen {show.screen_number}</p>
           </div>
           <p className="text-sm md:text-right">
-            <span className="font-medium">{rupees(show.price)}</span>
+            <span className="font-medium">{TYPE_ORDER.flatMap((type) => show.prices[type] ?? []).map(rupees).join(" / ")}</span>
             <span className="text-muted-foreground md:block"> {show.sold} of {show.capacity} sold</span>
           </p>
         </div>
@@ -112,7 +113,9 @@ function AddShow({ onClose }: { onClose: () => void }) {
   const movies = useQuery(queries.agencyMovies());
   const theaters = useQuery(queries.theaters());
   const [theaterId, setTheaterId] = useState("");
+  const [screenId, setScreenId] = useState("");
   const screens = useQuery({ ...queries.screens(theaterId), enabled: Boolean(theaterId) });
+  const types = screens.data?.find((screen) => String(screen.screen_id) === screenId)?.rows ?? [];
   const add = useMutation({
     mutationFn: (values: Record<string, string>) => post("/agency/screenings", values),
     onSuccess: async () => {
@@ -137,22 +140,42 @@ function AddShow({ onClose }: { onClose: () => void }) {
           label="Theater"
           name="theater_id"
           value={theaterId}
-          onChange={setTheaterId}
+          onChange={(id) => {
+            setTheaterId(id);
+            setScreenId("");
+          }}
           options={(theaters.data ?? []).map((t) => ({ value: t.theater_id, label: `${t.name}, ${t.city_name}` }))}
         />
         <Select
-          key={theaterId}
           label="Screen"
           name="screen_id"
+          value={screenId}
+          onChange={setScreenId}
           disabled={!screens.data?.length}
           options={(screens.data ?? []).map((s) => ({
             value: s.screen_id,
-            label: `Screen ${s.screen_number}, ${s.capacity} seats`,
+            label: `Screen ${s.screen_number}, ${plural(s.capacity, "seat")}`,
           }))}
         />
         {screens.data?.length === 0 && <p className="rounded-md bg-muted p-3 text-sm">This theater has no screens yet. Add one under Theaters.</p>}
         <Field label="Starts" name="start_time" type="datetime-local" min={nowInIndia().slice(0, 16)} hint="India time" required />
-        <Field label="Ticket price in rupees" name="price" type="number" min="1" step="0.01" inputMode="decimal" required />
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Price per seat, in rupees</legend>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {TYPE_ORDER.filter((type) => type === "regular" || types.includes(type)).map((type) => (
+              <Field
+                key={type}
+                label={SEAT_TYPES[type].name}
+                name={type === "regular" ? "price" : `${type}_price`}
+                type="number"
+                min="1"
+                step="0.01"
+                inputMode="decimal"
+                required
+              />
+            ))}
+          </div>
+        </fieldset>
         <ErrorNote error={add.error ?? movies.error ?? theaters.error ?? screens.error} />
         <Button size="lg" className="min-h-11 w-full" disabled={add.isPending}>Add show</Button>
       </form>

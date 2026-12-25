@@ -109,7 +109,7 @@ def test_show_can_be_opened_by_its_address(client, venue):
     screening_id = venue.schedule("2030-01-10T10:00").json["screening_id"]
     show = client.get(f"/api/screenings/{screening_id}").json
     assert (show["movie_title"], show["theater_name"], show["city_name"]) == ("Monsoon", "Galaxy Bandra", "Mumbai")
-    assert (show["start_time"], show["price"], show["capacity"]) == ("2030-01-10T10:00:00", "250.00", 20)
+    assert (show["start_time"], show["prices"], show["capacity"]) == ("2030-01-10T10:00:00", {"regular": "250.00"}, 20)
     assert client.get("/api/screenings/999999").status_code == 404
 
 

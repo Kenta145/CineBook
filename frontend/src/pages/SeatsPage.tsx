@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ticket } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { post, queries, type SeatStatus, type ShowDetails } from "../api";
 import { cn } from "../cn";
@@ -8,7 +8,7 @@ import { Button } from "../components/button";
 import { Card } from "../components/card";
 import { ShowHeader } from "../components/show-header";
 import { plural, rupees } from "../format";
-import { MAX_SEATS, seatRows } from "../seats";
+import { MAX_SEATS, SEAT_TYPES, seatRows, TYPE_ORDER } from "../seats";
 import { ErrorNote, Loaded } from "../ui";
 
 export function SeatsPage() {
@@ -35,7 +35,6 @@ export function SeatsPage() {
 }
 
 const SEAT = "relative grid aspect-square place-items-center rounded-t-md rounded-b-xs text-xs font-medium text-white";
-const FREE = "bg-slate-600";
 const CHOSEN = "bg-green-700 ring-2 ring-green-500 dark:ring-green-400";
 const TAKEN = "bg-red-500/25 text-foreground/70";
 
@@ -46,16 +45,18 @@ function SeatPicker({ show, status }: { show: ShowDetails; status: SeatStatus })
   const { data: session } = useQuery(queries.session());
   const [params] = useSearchParams();
   // Starts from seats picked before logging in, or seats still held from a moment ago.
-  const [picked, setPicked] = useState<string[]>(
-    () => params.get("seats")?.split(",").filter(Boolean) ?? status.yours,
-  );
+  const [picked, setPicked] = useState<string[]>(() => params.get("seats")?.split(",").filter(Boolean) ?? status.yours);
   const [problem, setProblem] = useState("");
 
   const rows = seatRows(show.capacity);
   const taken = new Set([...status.booked, ...status.held]);
-  const exists = new Set(rows.flatMap((row) => row.seats));
-  const selected = picked.filter((seat) => exists.has(seat) && !taken.has(seat)).slice(0, MAX_SEATS);
+  const typeOf = new Map(rows.flatMap((row, index) => row.seats.map((seat) => [seat, show.rows[index]!] as const)));
+  const priceOf = (seat: string) => Number(show.prices[typeOf.get(seat)!]);
+  const types = TYPE_ORDER.filter((type) => type in show.prices);
+  const cheapest = Math.min(...Object.values(show.prices).map(Number));
+  const selected = picked.filter((seat) => typeOf.has(seat) && !taken.has(seat)).slice(0, MAX_SEATS);
   const lost = picked.filter((seat) => taken.has(seat));
+  const total = selected.reduce((sum, seat) => sum + priceOf(seat), 0);
 
   const hold = useMutation({
     mutationFn: () => post("/holds", { screening_id: show.screening_id, seats: selected }),
@@ -96,43 +97,72 @@ function SeatPicker({ show, status }: { show: ShowDetails; status: SeatStatus })
               </div>
               <div className="h-3 bg-linear-to-b from-slate-300 to-transparent dark:from-slate-700" />
             </div>
-            <div role="group" aria-label="Seats, front row first" data-testid="seat-map" className="space-y-1.5 md:space-y-2">
-              {rows.map((row) => (
-                <div
-                  key={row.name}
-                  className="grid grid-cols-[1.25rem_repeat(5,minmax(0,1fr))_0.5rem_repeat(5,minmax(0,1fr))_1.25rem] items-center gap-1 md:gap-2"
-                >
-                  <span aria-hidden="true" className="text-sm font-medium text-muted-foreground">{row.name}</span>
-                  {row.seats.map((seat, index) => (
-                    <button
-                      key={seat}
-                      data-testid="seat"
-                      aria-label={`Row ${row.name}, seat ${index + 1}${taken.has(seat) ? ", taken" : ""}`}
-                      aria-pressed={selected.includes(seat)}
-                      disabled={taken.has(seat)}
-                      onClick={() => toggle(seat)}
-                      className={cn(
-                        SEAT,
-                        "transition-transform focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none",
-                        index === 5 && "col-start-8", // after the aisle
-                        taken.has(seat)
-                          ? cn(TAKEN, "cursor-not-allowed")
-                          : selected.includes(seat)
-                            ? CHOSEN
-                            : cn(FREE, "hover:bg-green-700 motion-safe:hover:scale-105"),
-                      )}
-                    >
-                      {taken.has(seat) ? "×" : index + 1}
-                    </button>
-                  ))}
-                  <span aria-hidden="true" className="col-start-13 text-right text-sm font-medium text-muted-foreground">{row.name}</span>
-                </div>
-              ))}
+            <div
+              role="group"
+              aria-label="Seats, front row first"
+              data-testid="seat-map"
+              className="space-y-1.5 md:space-y-2"
+            >
+              {rows.map((row, rowIndex) => {
+                const type = show.rows[rowIndex]!;
+                const suffix = type === "regular" ? "" : `, ${type}`;
+                return (
+                  <Fragment key={row.name}>
+                    {types.length > 1 && type !== show.rows[rowIndex - 1] && (
+                      <p className="pt-3 pb-1 text-center text-xs font-medium text-muted-foreground first:pt-0">
+                        {SEAT_TYPES[type].name}, {rupees(show.prices[type]!)}
+                      </p>
+                    )}
+                    <div className="grid grid-cols-[1.25rem_repeat(5,minmax(0,1fr))_0.5rem_repeat(5,minmax(0,1fr))_1.25rem] items-center gap-1 md:gap-2">
+                      <span aria-hidden="true" className="text-sm font-medium text-muted-foreground">
+                        {row.name}
+                      </span>
+                      {row.seats.map((seat, index) => (
+                        <button
+                          key={seat}
+                          data-testid="seat"
+                          aria-label={`Row ${row.name}, seat ${index + 1}${suffix}${taken.has(seat) ? ", taken" : ""}`}
+                          aria-pressed={selected.includes(seat)}
+                          disabled={taken.has(seat)}
+                          onClick={() => toggle(seat)}
+                          className={cn(
+                            SEAT,
+                            "transition-transform focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2 focus-visible:ring-offset-card focus-visible:outline-none",
+                            index === 5 && "col-start-8", // after the aisle
+                            taken.has(seat)
+                              ? cn(TAKEN, "cursor-not-allowed")
+                              : selected.includes(seat)
+                                ? CHOSEN
+                                : cn(SEAT_TYPES[type].colour, "hover:bg-green-700 motion-safe:hover:scale-105"),
+                          )}
+                        >
+                          {taken.has(seat) ? "×" : index + 1}
+                        </button>
+                      ))}
+                      <span
+                        aria-hidden="true"
+                        className="col-start-13 text-right text-sm font-medium text-muted-foreground"
+                      >
+                        {row.name}
+                      </span>
+                    </div>
+                  </Fragment>
+                );
+              })}
             </div>
             <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm">
-              <li className="flex items-center gap-2"><i className={cn(SEAT, FREE, "size-6")} /> Available ({rupees(show.price)})</li>
-              <li className="flex items-center gap-2"><i className={cn(SEAT, CHOSEN, "size-6")} /> Selected</li>
-              <li className="flex items-center gap-2"><i className={cn(SEAT, TAKEN, "size-6 not-italic")}>×</i> Taken</li>
+              {types.map((type) => (
+                <li key={type} className="flex items-center gap-2">
+                  <i className={cn(SEAT, SEAT_TYPES[type].colour, "size-6")} /> {SEAT_TYPES[type].name} (
+                  {rupees(show.prices[type]!)})
+                </li>
+              ))}
+              <li className="flex items-center gap-2">
+                <i className={cn(SEAT, CHOSEN, "size-6")} /> Selected
+              </li>
+              <li className="flex items-center gap-2">
+                <i className={cn(SEAT, TAKEN, "size-6 not-italic")}>×</i> Taken
+              </li>
             </ul>
           </div>
         </Card>
@@ -145,15 +175,22 @@ function SeatPicker({ show, status }: { show: ShowDetails; status: SeatStatus })
               <Ticket className="hidden size-5 shrink-0 text-link sm:block" aria-hidden="true" />
               {selected.length > 0 ? (
                 <p className="min-w-0 text-sm">
-                  <strong className="block text-xl leading-tight">{rupees(selected.length * Number(show.price))}</strong>
+                  <strong className="block text-xl leading-tight">{rupees(total)}</strong>
                   <span className="text-muted-foreground">{plural(selected.length, "seat")}: </span>
                   {selected.join(", ")}
                 </p>
               ) : (
-                <p className="text-sm text-muted-foreground">Choose your seats, {rupees(show.price)} each</p>
+                <p className="text-sm text-muted-foreground">
+                  Choose your seats, {types.length > 1 ? `from ${rupees(cheapest)}` : `${rupees(cheapest)} each`}
+                </p>
               )}
             </div>
-            <Button size="lg" className="min-h-12 shrink-0 px-5" disabled={selected.length === 0 || hold.isPending} onClick={proceed}>
+            <Button
+              size="lg"
+              className="min-h-12 shrink-0 px-5"
+              disabled={selected.length === 0 || hold.isPending}
+              onClick={proceed}
+            >
               {session?.user ? "Proceed to payment" : "Log in to book"}
             </Button>
           </div>

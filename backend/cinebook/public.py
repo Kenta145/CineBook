@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 
-from . import clock
+from . import clock, seats
 from .db import transaction
 from .errors import ApiError
 
@@ -8,7 +8,8 @@ blueprint = Blueprint("public", __name__)
 
 SHOWS = """
     SELECT scr.movie_id, scr.screening_id, scr.start_time, scr.end_time, scr.price,
-           s.screen_id, s.screen_number, s.capacity,
+           scr.premium_price, scr.recliner_price,
+           s.screen_id, s.screen_number, s.capacity, s.row_categories,
            t.theater_id, t.name AS theater_name, t.address AS theater_address,
            c.name AS city_name
     FROM screenings scr
@@ -20,6 +21,13 @@ SHOWS = """
 SEATS_LEFT = """s.capacity
     - (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id)
     - (SELECT COUNT(*) FROM seat_holds h WHERE h.screening_id = scr.screening_id AND h.expires_at > %s)"""
+
+
+def with_seat_types(show):
+    """Swap the stored form of rows and prices for the readable one."""
+    stored = ("price", "premium_price", "recliner_price", "row_categories")
+    readable = {name: value for name, value in show.items() if name not in stored}
+    return {**readable, "rows": seats.row_categories(show), "prices": seats.prices(show)}
 
 
 @blueprint.get("/healthz")
@@ -50,7 +58,7 @@ def movies():
             if not cursor.fetchone():
                 raise ApiError(404, "City not found")
         cursor.execute(
-            f"""SELECT scr.movie_id, DATE(scr.start_time) AS day, MIN(scr.price) AS price
+            f"""SELECT scr.movie_id, DATE(scr.start_time) AS day, MIN({seats.CHEAPEST}) AS price
                 FROM screenings scr
                 JOIN screens s ON scr.screen_id = s.screen_id
                 JOIN theaters t ON s.theater_id = t.theater_id
@@ -104,13 +112,14 @@ def movie_details(movie_id):
         if not movie:
             raise ApiError(404, "Movie not found")
         query = SHOWS.replace("s.capacity,", f"s.capacity, {SEATS_LEFT} AS seats_left,")
+        query = query.replace("scr.price,", f"scr.price, {seats.CHEAPEST} AS from_price,", 1)
         query += " WHERE scr.start_time > %s AND scr.movie_id = %s"
         values = [clock.now(), clock.now(), movie_id]
         if city_id:
             query += " AND t.city_id = %s"
             values.append(city_id)
         cursor.execute(query + " ORDER BY scr.start_time", values)
-        movie["screenings"] = cursor.fetchall()
+        movie["screenings"] = [with_seat_types(show) for show in cursor.fetchall()]
     return jsonify(movie)
 
 
@@ -157,4 +166,4 @@ def show_details(screening_id):
             raise ApiError(404, "This show no longer exists.")
         cursor.execute("SELECT title, genre, poster_url FROM movies WHERE movie_id = %s", (show["movie_id"],))
         movie = cursor.fetchone()
-    return jsonify({**show, "movie_title": movie["title"], "genre": movie["genre"], "poster_url": movie["poster_url"]})
+    return jsonify({**with_seat_types(show), "movie_title": movie["title"], "genre": movie["genre"], "poster_url": movie["poster_url"]})

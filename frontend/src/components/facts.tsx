@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { rupees } from "../format";
+import { type Group, SEAT_TYPES } from "../seats";
 
 /** A detail with its icon, such as a place or a time. */
 export const Fact = ({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) => (
@@ -14,6 +16,18 @@ export const SeatChips = ({ seats }: { seats: string[] }) => (
     {seats.map((seat) => (
       <li key={seat} className="rounded-md bg-link/12 px-2.5 py-0.5 text-sm font-medium">
         {seat}
+      </li>
+    ))}
+  </ul>
+);
+
+/** What each type of seat adds to the price. */
+export const Bill = ({ groups }: { groups: Group[] }) => (
+  <ul className="space-y-2 text-sm">
+    {groups.map(({ category, price, seats, total }) => (
+      <li key={category + price} className="flex justify-between gap-4">
+        <span>{SEAT_TYPES[category].name}, {seats.length} × {rupees(price)}</span>
+        <span>{rupees(total)}</span>
       </li>
     ))}
   </ul>

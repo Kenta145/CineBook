@@ -6,6 +6,7 @@ import { Button } from "../components/button";
 import { Card } from "../components/card";
 import { Fact, SeatChips } from "../components/facts";
 import { longDate, rupees, time } from "../format";
+import { groupSeats, SEAT_TYPES } from "../seats";
 import { Loaded, PageTitle } from "../ui";
 
 export function TicketPage() {
@@ -42,9 +43,15 @@ export function TicketPage() {
                   </Fact>
                 </div>
                 <div className="flex flex-wrap items-end justify-between gap-4 border-t pt-5">
-                  <div className="space-y-1.5">
-                    <h3 className="text-sm text-muted-foreground print:text-black">{ticket.seats.length === 1 ? "Seat" : "Seats"}</h3>
-                    <SeatChips seats={ticket.seats} />
+                  <div className="space-y-3">
+                    {groupSeats(ticket.seat_details).map(({ category, price, seats }) => (
+                      <div key={category + price} className="space-y-1.5">
+                        <h3 className="text-sm text-muted-foreground print:text-black">
+                          {SEAT_TYPES[category].name} {seats.length === 1 ? "seat" : "seats"}
+                        </h3>
+                        <SeatChips seats={seats} />
+                      </div>
+                    ))}
                   </div>
                   <p className="text-right">
                     <span className="block text-sm text-muted-foreground print:text-black">Total paid</span>

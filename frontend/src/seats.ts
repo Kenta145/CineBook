@@ -1,3 +1,5 @@
+import type { SeatDetail, SeatType } from "./api";
+
 export const SEATS_PER_ROW = 10;
 export const MAX_SEATS = 10;
 
@@ -19,4 +21,39 @@ function rowName(index: number): string {
     name = String.fromCharCode(65 + ((row - 1) % 26)) + name;
   }
   return name;
+}
+
+/** The seat types in order, with their names and colours. White text is readable on each. */
+export const SEAT_TYPES: Record<SeatType, { name: string; colour: string }> = {
+  regular: { name: "Regular", colour: "bg-slate-600" },
+  premium: { name: "Premium", colour: "bg-amber-700" },
+  recliner: { name: "Recliner", colour: "bg-purple-600" },
+};
+export const TYPE_ORDER = Object.keys(SEAT_TYPES) as SeatType[];
+
+export type Group = { category: SeatType; price: string; seats: string[]; total: number };
+
+/** Seats bought together, by type and price, for a bill. */
+export function groupSeats(details: SeatDetail[]): Group[] {
+  const groups = Map.groupBy(details, (detail) => `${TYPE_ORDER.indexOf(detail.category)} ${detail.price}`);
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, members]) => ({
+      category: members[0]!.category,
+      price: members[0]!.price,
+      seats: members.map((member) => member.seat),
+      total: members.reduce((sum, member) => sum + Number(member.price), 0),
+    }));
+}
+
+/** "40 regular, 20 premium" for a screen. */
+export function countTypes(capacity: number, rows: SeatType[]): string {
+  const counts = new Map<SeatType, number>();
+  seatRows(capacity).forEach((row, index) => {
+    const type = rows[index] ?? "regular";
+    counts.set(type, (counts.get(type) ?? 0) + row.seats.length);
+  });
+  return TYPE_ORDER.filter((type) => counts.has(type))
+    .map((type) => `${counts.get(type)} ${type}`)
+    .join(", ");
 }

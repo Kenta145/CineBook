@@ -13,7 +13,7 @@ from cinebook.tickets import new_reference
 
 import mysql.connector
 
-LATEST = 4
+LATEST = 5
 OLD_RUPEES_PER_DOLLAR = 83  # the rate the site used while prices were stored in dollars
 
 
@@ -46,6 +46,8 @@ def migrate(connection):
         add_payments(connection)
     if current_version(connection) < 4:
         add_movie_details(connection)
+    if current_version(connection) < 5:
+        add_seat_types(connection)
 
 
 def prepare(connection):
@@ -189,6 +191,42 @@ def add_movie_details(connection):
         cursor.execute("ALTER TABLE movies ADD COLUMN language VARCHAR(50), ADD COLUMN banner_url VARCHAR(255)")
     cursor.execute("INSERT INTO schema_version (version) VALUES (4)")
     connection.commit()
+
+
+def add_seat_types(connection):
+    cursor = connection.cursor(buffered=True)
+    if not exists(cursor, "screens", "row_categories"):
+        cursor.execute("ALTER TABLE screens ADD COLUMN row_categories VARCHAR(100) NOT NULL")
+    if not exists(cursor, "screenings", "premium_price"):
+        cursor.execute(
+            """ALTER TABLE screenings ADD COLUMN premium_price DECIMAL(10, 2) NULL,
+               ADD COLUMN recliner_price DECIMAL(10, 2) NULL"""
+        )
+    if not exists(cursor, "bookings", "category"):
+        cursor.execute(
+            """ALTER TABLE bookings ADD COLUMN category VARCHAR(10) NOT NULL DEFAULT 'regular',
+               ADD COLUMN price DECIMAL(10, 2) NOT NULL DEFAULT 0"""
+        )
+    if not exists(cursor, "payments", "seat_details"):
+        cursor.execute("ALTER TABLE payments ADD COLUMN seat_details TEXT NULL")
+
+    connection.commit()
+    connection.start_transaction()
+    try:
+        # Everything so far was one type of seat, so its price is an equal share.
+        cursor.execute("UPDATE screens SET row_categories = REPEAT('R', LEAST(CEIL(COALESCE(capacity, 100) / 10), 100))")
+        cursor.execute(
+            """UPDATE bookings b
+               JOIN orders o ON b.order_id = o.order_id
+               JOIN (SELECT order_id, COUNT(*) AS seats FROM bookings GROUP BY order_id) AS counted
+                 ON counted.order_id = b.order_id
+               SET b.price = ROUND(o.total / counted.seats, 2)"""
+        )
+        cursor.execute("INSERT INTO schema_version (version) VALUES (5)")
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 def connect():

@@ -163,7 +163,10 @@ function Showtime({ show }: { show: MovieDetails["screenings"][number] }) {
       )}
     >
       <strong className="font-semibold">{time(show.start_time)}</strong>
-      <span className="text-xs">{rupees(show.price)}, Screen {show.screen_number}</span>
+      <span className="text-xs">
+        {Object.keys(show.prices).length > 1 && "From "}
+        {rupees(show.from_price)}, Screen {show.screen_number}
+      </span>
       {show.seats_left <= 10 && <span className="text-xs font-medium">Only {show.seats_left} left</span>}
       <span className="sr-only">, {longDate(show.start_time)}</span>
     </Link>

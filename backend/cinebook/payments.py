@@ -6,6 +6,8 @@ payment into a booking once the provider reports that it succeeded. With a real
 provider, simulate() becomes the handler for its signed notification, and
 tickets.refund() also has to ask the provider to send the money back.
 """
+import json
+
 from flask import Blueprint, jsonify, session
 
 from . import clock, seats, tickets
@@ -48,15 +50,31 @@ def start_payment():
         if not held:
             raise ApiError(409, "Your seats are no longer held. Please choose them again.")
         cursor.execute(
-            """INSERT INTO payments (reference, user_id, screening_id, amount, seats, movie_title,
+            """SELECT scr.price, scr.premium_price, scr.recliner_price, s.capacity, s.row_categories
+               FROM screenings scr JOIN screens s ON scr.screen_id = s.screen_id WHERE scr.screening_id = %s""",
+            (screening_id,),
+        )
+        all_seats = seats.priced(cursor.fetchone())
+        # Kept with the payment, so the customer gets exactly what they were shown.
+        details = [all_seats[seat] for seat in held]
+        cursor.execute(
+            """INSERT INTO payments (reference, user_id, screening_id, amount, seats, seat_details, movie_title,
                                      theater_name, start_time, created_at)
-               SELECT %s, %s, scr.screening_id, scr.price * %s, %s, m.title, t.name, scr.start_time, %s
+               SELECT %s, %s, scr.screening_id, %s, %s, %s, m.title, t.name, scr.start_time, %s
                FROM screenings scr
                JOIN movies m ON scr.movie_id = m.movie_id
                JOIN screens s ON scr.screen_id = s.screen_id
                JOIN theaters t ON s.theater_id = t.theater_id
                WHERE scr.screening_id = %s""",
-            (reference, session["user_id"], len(held), ",".join(held), clock.now(), screening_id),
+            (
+                reference,
+                session["user_id"],
+                sum(detail["price"] for detail in details),
+                ",".join(held),
+                json.dumps(details, default=str),
+                clock.now(),
+                screening_id,
+            ),
         )
         payment = find(cursor, reference)
     return jsonify(describe(payment)), 201
@@ -101,7 +119,7 @@ def simulate(reference):
 
         chosen = payment["seats"].split(",")
         try:
-            claim(cursor, payment["screening_id"], chosen)
+            current = claim(cursor, payment["screening_id"], chosen)
         except ApiError as problem:
             # Paid, but the seats went to someone else after the hold ran out.
             cursor.execute(
@@ -111,7 +129,9 @@ def simulate(reference):
             )
             return jsonify(error=f"{problem.message} Your payment was refunded."), 409
 
-        booking = tickets.create(cursor, session["user_id"], payment["screening_id"], chosen, payment["amount"])
+        # Payments started before seat types existed have no details of their own.
+        details = json.loads(payment["seat_details"]) if payment["seat_details"] else current
+        booking = tickets.create(cursor, session["user_id"], payment["screening_id"], details, payment["amount"])
         cursor.execute(
             """UPDATE payments SET status = 'paid', order_id = (SELECT order_id FROM orders WHERE reference = %s)
                WHERE payment_id = %s""",

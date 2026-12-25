@@ -4,11 +4,11 @@ from flask import Blueprint, jsonify, session
 from mysql.connector import errorcode
 from mysql.connector.errors import IntegrityError
 
-from . import clock, tickets
+from . import clock, seats, tickets
 from .auth import login_required
 from .db import transaction
 from .errors import ApiError
-from .seats import MAX_CAPACITY
+from .public import with_seat_types
 from .validation import integer, json_body, local_datetime, optional_date, price, text, web_address
 
 blueprint = Blueprint("agency", __name__, url_prefix="/agency")
@@ -173,10 +173,19 @@ def list_screens(theater_id):
     with transaction() as cursor:
         require_theater(cursor, theater_id)
         cursor.execute(
-            "SELECT screen_id, screen_number, capacity FROM screens WHERE theater_id = %s ORDER BY screen_number",
+            """SELECT screen_id, screen_number, capacity, row_categories FROM screens
+               WHERE theater_id = %s ORDER BY screen_number""",
             (theater_id,),
         )
-        return jsonify(cursor.fetchall())
+        return jsonify([
+            {
+                "screen_id": screen["screen_id"],
+                "screen_number": screen["screen_number"],
+                "capacity": screen["capacity"],
+                "rows": seats.row_categories(screen),
+            }
+            for screen in cursor.fetchall()
+        ])
 
 
 @blueprint.post("/theaters/<int:theater_id>/screens")
@@ -184,16 +193,40 @@ def list_screens(theater_id):
 def add_screen(theater_id):
     data = json_body()
     number = integer(data, "screen_number", "Screen number", high=999)
-    capacity = integer(data, "capacity", "Capacity", high=MAX_CAPACITY, default=100, required=False)
+    capacity = integer(data, "capacity", "Capacity", high=seats.MAX_CAPACITY, default=100, required=False)
     with transaction() as cursor:
         require_theater(cursor, theater_id)
         screen_id = insert_unique(
             cursor,
-            "INSERT INTO screens (theater_id, screen_number, capacity) VALUES (%s, %s, %s)",
-            (theater_id, number, capacity),
+            "INSERT INTO screens (theater_id, screen_number, capacity, row_categories) VALUES (%s, %s, %s, %s)",
+            (theater_id, number, capacity, "R" * seats.row_count(capacity)),
             f"Screen number {number} already exists in this theater",
         )
     return jsonify(message="Screen added successfully!", screen_id=screen_id), 201
+
+
+@blueprint.put("/theaters/<int:theater_id>/screens/<int:screen_id>/rows")
+@login_required("agency")
+def set_rows(theater_id, screen_id):
+    """Choose the seat type of every row. Tickets already sold stay as they are."""
+    rows = json_body().get("rows")
+    if not isinstance(rows, list) or not all(isinstance(row, str) and row in seats.LETTERS for row in rows):
+        raise ApiError(400, "Each row must be regular, premium or recliner.")
+    with transaction() as cursor:
+        require_theater(cursor, theater_id)
+        cursor.execute(
+            "SELECT capacity FROM screens WHERE screen_id = %s AND theater_id = %s FOR UPDATE", (screen_id, theater_id)
+        )
+        screen = cursor.fetchone()
+        if not screen:
+            raise ApiError(404, "Screen not found")
+        if len(rows) != seats.row_count(screen["capacity"]):
+            raise ApiError(400, f"This screen has {seats.row_count(screen['capacity'])} rows.")
+        cursor.execute(
+            "UPDATE screens SET row_categories = %s WHERE screen_id = %s",
+            ("".join(seats.LETTERS[row] for row in rows), screen_id),
+        )
+    return jsonify(message="Seat types saved.")
 
 
 @blueprint.delete("/theaters/<int:theater_id>/screens/<int:screen_id>")
@@ -221,7 +254,7 @@ def list_screenings():
         cursor.execute(
             """SELECT scr.screening_id, m.title AS movie_title, s.screen_number, s.capacity, t.theater_id,
                       t.name AS theater_name, scr.start_time, scr.end_time, scr.price,
-                      m.movie_id, m.genre, m.poster_url,
+                      scr.premium_price, scr.recliner_price, s.row_categories, m.movie_id, m.genre, m.poster_url,
                       (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id) AS sold
                FROM screenings scr
                JOIN movies m ON scr.movie_id = m.movie_id
@@ -230,7 +263,7 @@ def list_screenings():
                WHERE t.agency_id = %s ORDER BY scr.start_time""",
             (session["agency_id"],),
         )
-        return jsonify(cursor.fetchall())
+        return jsonify([with_seat_types(show) for show in cursor.fetchall()])
 
 
 @blueprint.post("/screenings")
@@ -247,11 +280,16 @@ def add_screening():
     with transaction() as cursor:
         # Locking the screen first makes schedule changes for it take turns,
         # so two overlapping shows cannot be added at the same moment.
-        cursor.execute("SELECT theater_id FROM screens WHERE screen_id = %s FOR UPDATE", (screen_id,))
+        cursor.execute("SELECT * FROM screens WHERE screen_id = %s FOR UPDATE", (screen_id,))
         screen = cursor.fetchone()
         if not screen:
             raise ApiError(404, "Screen not found")
         require_theater(cursor, screen["theater_id"])
+        types = set(seats.row_categories(screen))
+        extra_prices = [
+            price(data, f"{name}_price", f"The {name} price") if name in types else None
+            for name in ("premium", "recliner")
+        ]
 
         cursor.execute(
             """SELECT m.duration_minutes FROM movies m JOIN agency_movies am ON m.movie_id = am.movie_id
@@ -277,8 +315,9 @@ def add_screening():
                 f"{clash['start_time']:%d/%m/%Y %H:%M} to {clash['end_time']:%H:%M}.",
             )
         cursor.execute(
-            "INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price) VALUES (%s, %s, %s, %s, %s)",
-            (movie_id, screen_id, start, end, ticket_price),
+            """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price, premium_price, recliner_price)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (movie_id, screen_id, start, end, ticket_price, *extra_prices),
         )
         screening_id = cursor.lastrowid
     return jsonify(message="Screening added successfully!", screening_id=screening_id), 201

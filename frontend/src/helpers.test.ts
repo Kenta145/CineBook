@@ -4,7 +4,7 @@ import { allDays, allGenres, datesFor, filterMovies, themes } from "./filters";
 import { countdown, dateAndTime, dayParts, nowInIndia, rupees, time } from "./format";
 import { niceTop } from "./niceScale";
 import { safeNext } from "./safeNext";
-import { seatRows } from "./seats";
+import { countTypes, groupSeats, seatRows } from "./seats";
 
 const movie = (title: string, genre: string | null, show_dates: string[]) =>
   ({ title, genre, show_dates }) as MovieSummary;
@@ -77,4 +77,18 @@ test("login only returns to pages of this site", () => {
   for (const bad of ["https://evil.example", "//evil.example", "/\\evil.example", null]) {
     expect(safeNext(bad)).toBe("/");
   }
+});
+
+describe("seat types", () => {
+  test("a bill lists each type once, regular first", () => {
+    const seat = (name: string, category: "regular" | "recliner", price: string) => ({ seat: name, category, price });
+    const bill = groupSeats([seat("C1", "recliner", "500.00"), seat("A1", "regular", "200.00"), seat("A2", "regular", "200.00")]);
+    expect(bill).toEqual([
+      { category: "regular", price: "200.00", seats: ["A1", "A2"], total: 400 },
+      { category: "recliner", price: "500.00", seats: ["C1"], total: 500 },
+    ]);
+  });
+  test("a short last row counts its real seats", () => {
+    expect(countTypes(25, ["regular", "premium", "recliner"])).toBe("10 regular, 10 premium, 5 recliner");
+  });
 });

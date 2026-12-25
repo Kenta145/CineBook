@@ -6,7 +6,9 @@ import { queries, type Sales } from "../../api";
 import { AgencyHeader } from "../../components/agency-page";
 import { Card } from "../../components/card";
 import { DailyChart } from "../../components/daily-chart";
+import { cn } from "../../cn";
 import { dateAndTime, longDate, plural, rupees } from "../../format";
+import { SEAT_TYPES } from "../../seats";
 import { Loaded, selectStyle } from "../../ui";
 
 const PERIODS = [7, 30, 90];
@@ -53,7 +55,17 @@ export function DashboardPage() {
                   <p className="text-muted-foreground">No sales in this period.</p>
                 )}
               </Panel>
-              <Panel title="Latest bookings">
+              <Panel title="Sales by seat type">
+                {report.categories.length > 0 ? (
+                  <SalesTable
+                    first="Type"
+                    rows={report.categories.map((row) => [SEAT_TYPES[row.category].name, row.tickets, row.revenue])}
+                  />
+                ) : (
+                  <p className="text-muted-foreground">No sales in this period.</p>
+                )}
+              </Panel>
+              <Panel title="Latest bookings" wide>
                 {report.recent.length > 0 ? (
                   <ul className="divide-y">
                     {report.recent.map((booking, index) => (
@@ -105,8 +117,8 @@ export function DashboardPage() {
   );
 }
 
-const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
-  <Card className="min-w-0 p-4 md:p-6">
+const Panel = ({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) => (
+  <Card className={cn("min-w-0 p-4 md:p-6", wide && "xl:col-span-2")}>
     <h2 className="mb-4 text-lg font-semibold">{title}</h2>
     {children}
   </Card>

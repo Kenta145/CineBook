@@ -33,9 +33,10 @@ def claim(cursor, screening_id, chosen):
     The lock makes everyone choosing seats for the same show take turns, so two
     people can never both see a seat as free. It clears the customer's own holds
     on the show: the caller replaces them with a new hold or a booking.
+    Returns the type and price of each chosen seat.
     """
     cursor.execute(
-        "SELECT screen_id, start_time FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,)
+        "SELECT * FROM screenings WHERE screening_id = %s FOR UPDATE", (screening_id,)
     )
     show = cursor.fetchone()
     if not show:
@@ -43,8 +44,9 @@ def claim(cursor, screening_id, chosen):
     if show["start_time"] <= clock.now():
         raise ApiError(409, "This show has already started.")
 
-    cursor.execute("SELECT capacity FROM screens WHERE screen_id = %s", (show["screen_id"],))
-    unknown = set(chosen) - set(seats.labels(cursor.fetchone()["capacity"]))
+    cursor.execute("SELECT capacity, row_categories FROM screens WHERE screen_id = %s", (show["screen_id"],))
+    all_seats = seats.priced(show | cursor.fetchone())
+    unknown = set(chosen) - set(all_seats)
     if unknown:
         raise ApiError(400, f"No such seat on this screen: {', '.join(seats.in_order(unknown))}")
 
@@ -60,6 +62,7 @@ def claim(cursor, screening_id, chosen):
     taken = {row["seat_number"] for row in cursor.fetchall()} & set(chosen)
     if taken:
         raise ApiError(409, f"Already taken: {', '.join(seats.in_order(taken))}. Please choose other seats.")
+    return [all_seats[seat] for seat in seats.in_order(chosen)]
 
 
 @blueprint.get("/screenings/<int:screening_id>/seats")

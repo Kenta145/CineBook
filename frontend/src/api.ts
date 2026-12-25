@@ -17,12 +17,17 @@ export type Movie = {
 };
 export type MovieSummary = Movie & { show_dates: string[]; from_price: string };
 
+export type SeatType = "regular" | "premium" | "recliner";
+export type Prices = Partial<Record<SeatType, string>>; // only the types the screen has
+export type SeatDetail = { seat: string; category: SeatType; price: string };
+
 export type Show = {
   movie_id: number;
   screening_id: number;
   start_time: string;
   end_time: string;
-  price: string;
+  prices: Prices;
+  rows: SeatType[]; // front to back
   screen_number: number;
   capacity: number;
   theater_id: number;
@@ -30,7 +35,7 @@ export type Show = {
   theater_address: string;
   city_name: string;
 };
-export type MovieDetails = Movie & { screenings: (Show & { seats_left: number })[] };
+export type MovieDetails = Movie & { screenings: (Show & { seats_left: number; from_price: string })[] };
 export type ShowDetails = Show & { movie_title: string; genre: string | null; poster_url: string | null };
 export type SeatStatus = { booked: string[]; held: string[]; yours: string[]; seconds_left: number };
 
@@ -49,6 +54,7 @@ export type Booking = {
   theater_name: string;
   theater_address: string;
   seats: string[];
+  seat_details: SeatDetail[];
 };
 
 export type Payment = {
@@ -70,7 +76,8 @@ export type Sales = {
   bookings: number;
   days: SalesDay[];
   movies: { title: string; tickets: number; revenue: string }[];
-  upcoming: Omit<AgencyShow, "end_time" | "price" | "movie_id" | "genre" | "poster_url">[];
+  categories: { category: SeatType; tickets: number; revenue: string }[];
+  upcoming: Omit<AgencyShow, "end_time" | "prices" | "movie_id" | "genre" | "poster_url">[];
   upcoming_count: number;
   occupancy: number;
   recent: {
@@ -87,7 +94,7 @@ export type TheaterListing = Theater & {
   movies: (Pick<Movie, "movie_id" | "title" | "genre" | "poster_url"> & { next_show: string })[];
 };
 export type Theater = { theater_id: number; name: string; address: string; city_name: string };
-export type Screen = { screen_id: number; screen_number: number; capacity: number };
+export type Screen = { screen_id: number; screen_number: number; capacity: number; rows: SeatType[] };
 export type AgencyShow = {
   screening_id: number;
   movie_title: string;
@@ -95,7 +102,7 @@ export type AgencyShow = {
   theater_name: string;
   start_time: string;
   end_time: string;
-  price: string;
+  prices: Prices;
   capacity: number;
   sold: number;
   movie_id: number;
@@ -132,6 +139,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const get = <T>(path: string) => send<T>("GET", path);
 export const post = <T = unknown>(path: string, body: unknown = {}) => send<T>("POST", path, body);
+export const put = (path: string, body: unknown) => send<unknown>("PUT", path, body);
 export const remove = (path: string) => send<unknown>("DELETE", path);
 
 const query = <T>(path: string, ...key: (string | number)[]) =>

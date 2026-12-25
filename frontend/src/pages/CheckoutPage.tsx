@@ -5,9 +5,10 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { type Payment, post, queries, type ShowDetails } from "../api";
 import { Button } from "../components/button";
 import { Card, CardContent, CardHeader } from "../components/card";
-import { SeatChips } from "../components/facts";
+import { Bill, SeatChips } from "../components/facts";
 import { ShowHeader } from "../components/show-header";
-import { countdown, plural, rupees } from "../format";
+import { countdown, rupees } from "../format";
+import { groupSeats, seatRows } from "../seats";
 import { Poster } from "../Poster";
 import { ErrorNote, Loaded, PageTitle } from "../ui";
 
@@ -40,7 +41,14 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
   const problem = useLocation().state?.problem as string | undefined;
   const secondsLeft = useSecondsUntil(holdEndsAt);
   const seatsPage = `/shows/${show.screening_id}`;
-  const total = rupees(seats.length * Number(show.price));
+  const rowTypes = new Map(seatRows(show.capacity).flatMap((row, index) => row.seats.map((seat) => [seat, show.rows[index]!] as const)));
+  const bill = groupSeats(
+    seats.map((seat) => {
+      const category = rowTypes.get(seat) ?? "regular";
+      return { seat, category, price: show.prices[category] ?? "0" };
+    }),
+  );
+  const total = rupees(bill.reduce((sum, group) => sum + group.total, 0));
 
   const pay = useMutation({
     mutationFn: () => post<Payment>("/payments", { screening_id: show.screening_id }),
@@ -84,10 +92,7 @@ function Checkout({ show, seats, holdEndsAt }: CheckoutProps) {
             <div className="space-y-3 border-t pt-5">
               <h3 className="font-medium">Selected seats</h3>
               <SeatChips seats={seats} />
-              <p className="flex justify-between text-sm">
-                <span>{plural(seats.length, "seat")} at {rupees(show.price)}</span>
-                <span>{total}</span>
-              </p>
+              <Bill groups={bill} />
             </div>
             <p className="flex justify-between border-t pt-5 text-lg font-semibold">
               <span>Total</span>

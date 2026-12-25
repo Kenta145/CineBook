@@ -136,6 +136,35 @@ describe("booking", () => {
     }
   });
 
+  test("each seat type has its own price, down to the ticket", async () => {
+    const page = await open("/", { as: "user" });
+    const { prices } = await openSeats(page, (s) => s.capacity === 45);
+    const pick = async (name) => {
+      const seat = page.getByRole("button", { name });
+      const label = (await seat.first().getAttribute("aria-label")).match(/^Row (\w+), seat (\d+)/);
+      await seat.first().click();
+      return label[1] + label[2];
+    };
+    const regular = await pick(/^Row A, seat \d+$/);
+    const premium = await pick(/premium$/);
+    const recliner = await pick(/recliner$/);
+    const rupees = (amount) => `₹${Number(amount).toLocaleString("en-IN")}`;
+    const total = rupees(Number(prices.regular) + Number(prices.premium) + Number(prices.recliner));
+    await page.locator("[data-testid=summary]").getByText(total, { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Proceed to payment" }).click();
+    for (const [name, price] of [["Regular", prices.regular], ["Premium", prices.premium], ["Recliner", prices.recliner]]) {
+      await page.getByText(`${name}, 1 × ${rupees(price)}`).waitFor();
+    }
+    await page.getByRole("button", { name: `Pay ${total}` }).click();
+    await page.getByRole("button", { name: "Approve payment" }).click();
+    const ticket = page.locator("[data-testid=ticket]");
+    await ticket.waitFor();
+    assert.match(
+      (await ticket.innerText()).replace(/\s+/g, " "),
+      new RegExp(`Regular seat ${regular} Premium seat ${premium} Recliner seat ${recliner}`),
+    );
+  });
+
   test("the keyboard is enough to choose seats", async () => {
     const page = await open("/", { as: "user" });
     await openSeats(page);
@@ -322,6 +351,16 @@ describe("agency", () => {
     await panel.getByLabel("Seats").fill("35");
     await panel.getByRole("button", { name: "Add screen" }).click();
     await panel.getByText("Screen 1, 35 seats").waitFor();
+    // Rows A to D: make the last one recliners.
+    await panel.getByRole("button", { name: /^Seat types of screen 1/ }).click();
+    dialog = page.getByRole("dialog");
+    await dialog.getByLabel("From row").selectOption("D");
+    await dialog.getByLabel("Type").selectOption("Recliner");
+    await dialog.getByRole("button", { name: "Apply" }).click();
+    await dialog.getByText("30 regular, 5 recliner").waitFor();
+    await dialog.getByRole("button", { name: "Save seat types" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await panel.getByText("30 regular, 5 recliner").waitFor();
     assert.equal(await panel.getByLabel("Screen number").inputValue(), "2");
 
     await page.getByRole("link", { name: "Movies" }).click();
@@ -340,13 +379,15 @@ describe("agency", () => {
       await dialog.getByLabel("Theater").selectOption({ label: `${theater}, Pune` });
       await dialog.getByLabel("Screen").selectOption({ label: "Screen 1, 35 seats" });
       await dialog.getByLabel("Starts").fill("2035-05-05T18:30");
-      await dialog.getByLabel("Ticket price").fill("250");
+      await dialog.getByLabel("Regular").fill("250");
+      assert.equal(await dialog.getByLabel("Premium").count(), 0, "this screen has no premium seats");
+      await dialog.getByLabel("Recliner").fill("600");
       await dialog.getByRole("button", { name: "Add show" }).click();
     };
     await addShow();
     const show = page.locator("[data-testid=show]", { hasText: theater });
     await show.waitFor();
-    assert.match(await show.innerText(), /6:30\spm[\s\S]*₹250/i);
+    assert.match(await show.innerText(), /6:30\spm[\s\S]*₹250 \/ ₹600/i);
     await dialog.waitFor({ state: "detached" });
     await addShow();
     await dialog.getByRole("alert").getByText("This screen is showing").waitFor();
@@ -381,7 +422,7 @@ describe("agency", () => {
     const day = 1 + Math.floor(Math.random() * 28);
     const start_time = `${2040 + Math.floor(Math.random() * 50)}-06-${String(day).padStart(2, "0")}T10:00`;
     const { screening_id } = await send(page, "POST", "/agency/screenings", {
-      movie_id, screen_id: screen.screen_id, start_time, price: "275",
+      movie_id, screen_id: screen.screen_id, start_time, price: "275", premium_price: "375", recliner_price: "500",
     });
     await send(customer, "POST", "/holds", { screening_id, seats: ["A1", "A2"] });
     const payment = await send(customer, "POST", "/payments", { screening_id });
@@ -508,6 +549,10 @@ describe("accessibility and phone layout", () => {
   check("agency shows", "/manage/shows", { as: "agency" });
   check("agency theaters", "/manage/theaters", { as: "agency" });
   check("agency movies", "/manage/movies", { as: "agency" });
+  check("seat types dialog", "/manage/theaters", { as: "agency" }, async (page) => {
+    await page.getByRole("button", { name: /^Seat types/ }).first().click();
+    await page.getByRole("button", { name: "Save seat types" }).waitFor();
+  });
   check("add show dialog", "/manage/shows", { as: "agency" }, (page) => page.getByRole("button", { name: "Add show" }).click());
   check("checkout", "/", { as: "user" }, async (page) => {
     await seatMap(page);

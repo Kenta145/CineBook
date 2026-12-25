@@ -50,6 +50,18 @@ def report():
         )
         movies = [{**row, "tickets": int(row["tickets"])} for row in cursor.fetchall()]
         cursor.execute(
+            """SELECT b.category, COUNT(*) AS tickets, SUM(b.price) AS revenue
+               FROM bookings b
+               JOIN orders o ON b.order_id = o.order_id
+               JOIN screenings scr ON o.screening_id = scr.screening_id
+               JOIN screens s ON scr.screen_id = s.screen_id
+               JOIN theaters t ON s.theater_id = t.theater_id
+               WHERE t.agency_id = %s AND o.created_at >= %s
+               GROUP BY b.category ORDER BY FIELD(b.category, 'regular', 'premium', 'recliner')""",
+            period,
+        )
+        categories = cursor.fetchall()
+        cursor.execute(
             """SELECT scr.screening_id, m.title AS movie_title, t.name AS theater_name, s.screen_number,
                       scr.start_time, s.capacity,
                       (SELECT COUNT(*) FROM bookings b WHERE b.screening_id = scr.screening_id) AS sold
@@ -99,6 +111,7 @@ def report():
             for day in calendar
         ],
         movies=movies,
+        categories=categories,
         upcoming=upcoming,
         upcoming_count=ahead["shows"],
         occupancy=round(100 * ahead["sold"] / ahead["seats"]) if ahead["seats"] else 0,

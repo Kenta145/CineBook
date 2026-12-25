@@ -96,9 +96,11 @@ def seed():
                 name, address, cursor.fetchone()["city_id"], agency_id,
             )
             for number, capacity in enumerate(screens, 1):
+                # The last row has recliners, and the two in front of it are premium.
+                rows = "R" * (seats.row_count(capacity) - 3) + "PPL"
                 screen_id = insert(
-                    "INSERT INTO screens (theater_id, screen_number, capacity) VALUES (%s, %s, %s)",
-                    theater_id, number, capacity,
+                    "INSERT INTO screens (theater_id, screen_number, capacity, row_categories) VALUES (%s, %s, %s, %s)",
+                    theater_id, number, capacity, rows,
                 )
                 for day in range(DAYS):
                     for hour in START_HOURS:
@@ -107,14 +109,20 @@ def seed():
                         start = datetime.combine(tomorrow + timedelta(days=day), time(hour))
                         price = 200 + 50 * number
                         screening_id = insert(
-                            """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price)
-                               VALUES (%s, %s, %s, %s, %s)""",
+                            """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price,
+                                                       premium_price, recliner_price)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                             movie_id, screen_id, start, start + timedelta(minutes=minutes), price,
+                            price + 100, price + 250,
                         )
                         count = turn * 7 % 5  # from none to four seats, in the middle of the hall
                         if count:
-                            chosen = seats.labels(capacity)[33 : 33 + count]
-                            booking = tickets.create(cursor, guest_id, screening_id, chosen, price * count)
+                            show = {"capacity": capacity, "row_categories": rows, "price": price}
+                            show |= {"premium_price": price + 100, "recliner_price": price + 250}
+                            first = (seats.row_count(capacity) - 1 - turn % 3) * 10 + 3 - capacity % 10 // 2
+                            chosen = list(seats.priced(show).values())[first : first + count]
+                            total = sum(detail["price"] for detail in chosen)
+                            booking = tickets.create(cursor, guest_id, screening_id, chosen, total)
                             cursor.execute(
                                 "UPDATE orders SET created_at = %s WHERE reference = %s",
                                 (clock.now() - timedelta(days=turn * 5 % 21), booking["reference"]),

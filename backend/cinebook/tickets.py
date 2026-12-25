@@ -14,17 +14,18 @@ def new_reference(prefix="CB"):
     return f"{prefix}-" + "".join(secrets.choice(ALPHABET) for _ in range(10))
 
 
-def create(cursor, user_id, screening_id, seat_numbers, total):
+def create(cursor, user_id, screening_id, seat_details, total):
     """Book seats that have already been checked and locked."""
     cursor.execute(
         "INSERT INTO orders (reference, user_id, screening_id, total, created_at) VALUES (%s, %s, %s, %s, %s)",
         (new_reference(), user_id, screening_id, total, clock.now()),
     )
     order_id = cursor.lastrowid
-    for seat in seat_numbers:
+    for detail in seat_details:
         cursor.execute(
-            "INSERT INTO bookings (order_id, user_id, screening_id, seat_number) VALUES (%s, %s, %s, %s)",
-            (order_id, user_id, screening_id, seat),
+            """INSERT INTO bookings (order_id, user_id, screening_id, seat_number, category, price)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (order_id, user_id, screening_id, detail["seat"], detail["category"], detail["price"]),
         )
     return find_one(cursor, "o.order_id = %s", order_id)
 
@@ -45,16 +46,21 @@ def find(cursor, condition, *values):
             ORDER BY o.order_id DESC""",
         values,
     )
-    orders = {order.pop("order_id"): {**order, "seats": []} for order in cursor.fetchall()}
+    orders = {order.pop("order_id"): {**order, "seat_details": []} for order in cursor.fetchall()}
     if orders:
         placeholders = ", ".join(["%s"] * len(orders))
         cursor.execute(
-            f"SELECT order_id, seat_number FROM bookings WHERE order_id IN ({placeholders})", tuple(orders)
+            f"SELECT order_id, seat_number, category, price FROM bookings WHERE order_id IN ({placeholders})",
+            tuple(orders),
         )
         for row in cursor.fetchall():
-            orders[row["order_id"]]["seats"].append(row["seat_number"])
+            orders[row["order_id"]]["seat_details"].append(
+                {"seat": row["seat_number"], "category": row["category"], "price": row["price"]}
+            )
     for order in orders.values():
-        order["seats"] = in_order(order["seats"])
+        by_seat = {detail["seat"]: detail for detail in order["seat_details"]}
+        order["seats"] = in_order(by_seat)
+        order["seat_details"] = [by_seat[seat] for seat in order["seats"]]
     return list(orders.values())
 
 
