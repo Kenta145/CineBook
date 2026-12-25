@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -11,14 +12,26 @@ def book(account, screening_id, *seats):
 
 
 def booked(client, screening_id):
-    return client.get(f"/screenings/{screening_id}/booked_seats").json
+    return client.get(f"/screenings/{screening_id}/seats").json["booked"]
 
 
-def test_booking_saves_the_seats_and_returns_their_ids(user, screening_id):
-    response = book(user, screening_id, "A1", "A2")
+def test_one_booking_covers_all_its_seats(user, screening_id):
+    response = book(user, screening_id, "A10", "A2")
     assert response.status_code == 201
-    assert len(response.json["booking_ids"]) == 2
-    assert booked(user, screening_id) == ["A1", "A2"]
+    assert re.fullmatch(r"CB-[2-9A-HJKMNP-Z]{10}", response.json["reference"])
+    assert booked(user, screening_id) == ["A2", "A10"]
+
+    [booking] = user.get("/user/bookings").json
+    assert booking == response.json
+    assert booking["seats"] == ["A2", "A10"]
+    assert (booking["total"], booking["movie_title"]) == ("500.00", "Monsoon")
+    assert (booking["theater_name"], booking["screen_number"]) == ("Galaxy Bandra", 1)
+
+
+def test_a_later_price_change_does_not_alter_a_booking(user, screening_id, db):
+    book(user, screening_id, "A1")
+    db.execute("UPDATE screenings SET price = 999")
+    assert user.get("/user/bookings").json[0]["total"] == "250.00"
 
 
 def test_seat_labels_continue_past_row_z():
@@ -81,9 +94,27 @@ def test_booking_list_shows_times_without_shifting_them(user, venue):
     assert user.get("/user/bookings").json[0]["start_time"] == "2030-01-10T10:00:00"
 
 
-def test_only_the_owner_can_cancel(app, user, screening_id):
-    booking_id = book(user, screening_id, "A1").json["booking_ids"][0]
+def test_only_the_owner_can_see_or_cancel_a_booking(app, user, client, screening_id):
+    reference = book(user, screening_id, "A1", "A2").json["reference"]
     stranger = Account(app, "user", "stranger")
-    assert stranger.delete(f"/bookings/{booking_id}").status_code == 404
-    assert user.delete(f"/bookings/{booking_id}").status_code == 200
+    for url in (f"/bookings/{reference}", f"/bookings/{reference}/qr.svg"):
+        assert stranger.get(url).status_code == 404
+        assert client.get(url).status_code == 401
+    assert stranger.delete(f"/bookings/{reference}").status_code == 404
+    assert user.delete(f"/bookings/{reference}").status_code == 200
     assert booked(user, screening_id) == []
+    assert user.get("/user/bookings").json == []
+
+
+def test_booking_cannot_be_cancelled_once_the_show_starts(user, screening_id, db):
+    reference = book(user, screening_id, "A1").json["reference"]
+    make_past(db, screening_id)
+    assert user.delete(f"/bookings/{reference}").status_code == 409
+
+
+def test_ticket_has_a_qr_code_of_its_own(user, screening_id):
+    first, second = (book(user, screening_id, seat).json["reference"] for seat in ("A1", "A2"))
+    image = user.get(f"/bookings/{first}/qr.svg")
+    assert image.status_code == 200
+    assert image.mimetype == "image/svg+xml"
+    assert image.data != user.get(f"/bookings/{second}/qr.svg").data

@@ -52,6 +52,7 @@ demo_data() {
   if [ -z "$(root_sql -N -e "SELECT 1 FROM information_schema.tables WHERE table_schema='cinema1' AND table_name='bookings'")" ]; then
     root_sql < backend/init_db.sql
   fi
+  "$PY" backend/migrate.py
   "$PY" backend/seed_demo.py
 }
 

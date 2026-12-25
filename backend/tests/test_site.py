@@ -64,3 +64,9 @@ def test_health_check(client):
 
 def test_tests_use_their_own_database(app):
     assert app.config["MYSQL_DB"] == TEST_DB
+
+
+def test_now_showing_leaves_out_movies_without_shows(client, venue, screening_id):
+    venue.add_movie("Shelved")
+    assert len(client.get("/movies").json) == 2
+    assert [m["title"] for m in client.get("/movies?showing=1").json] == ["Monsoon"]

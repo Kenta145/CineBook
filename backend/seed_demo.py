@@ -80,7 +80,7 @@ def seed():
                         insert(
                             """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price)
                                VALUES (%s, %s, %s, %s, %s)""",
-                            movie_id, screen_id, start, start + timedelta(minutes=minutes), 3 + number,
+                            movie_id, screen_id, start, start + timedelta(minutes=minutes), 200 + 50 * number,
                         )
     print(f"Demo data added. Log in as user@example.com or agency@example.com, password: {PASSWORD}")
 

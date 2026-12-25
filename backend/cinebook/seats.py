@@ -18,3 +18,13 @@ def seat_label(index):
         row, letter = divmod(row - 1, 26)
         letters = chr(65 + letter) + letters
     return f"{letters}{position + 1}"
+
+
+def in_order(seat_numbers):
+    """Front to back, so that A2 comes before A10 and Z1 before AA1."""
+
+    def position(seat):
+        row = seat.rstrip("0123456789")
+        return len(row), row, int(seat[len(row):] or 0)
+
+    return sorted(seat_numbers, key=position)

@@ -73,8 +73,12 @@ def cities():
 
 @blueprint.get("/movies")
 def movies():
+    query, values = "SELECT * FROM movies", ()
+    if request.args.get("showing"):
+        query += " WHERE movie_id IN (SELECT movie_id FROM screenings WHERE start_time > %s)"
+        values = (clock.now(),)
     with transaction() as cursor:
-        cursor.execute("SELECT * FROM movies ORDER BY title")
+        cursor.execute(query + " ORDER BY title", values)
         return jsonify(cursor.fetchall())
 
 
@@ -113,12 +117,3 @@ def movies_by_city(city_id):
         cursor.execute(f"SELECT * FROM movies WHERE movie_id IN ({placeholders}) ORDER BY title", tuple(shows))
         found = cursor.fetchall()
     return jsonify([{**movie, "screenings": shows[movie["movie_id"]]} for movie in found])
-
-
-@blueprint.get("/screenings/<int:screening_id>/booked_seats")
-def booked_seats(screening_id):
-    with transaction() as cursor:
-        cursor.execute(
-            "SELECT seat_number FROM bookings WHERE screening_id = %s ORDER BY seat_number", (screening_id,)
-        )
-        return jsonify([row["seat_number"] for row in cursor.fetchall()])

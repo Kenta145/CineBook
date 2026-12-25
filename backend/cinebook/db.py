@@ -9,18 +9,22 @@ from .errors import ApiError
 WAIT_SECONDS = 10
 
 
+def connection_options(config):
+    return {
+        "host": config["MYSQL_HOST"],
+        "port": config["MYSQL_PORT"],
+        "user": config["MYSQL_USER"],
+        "password": config["MYSQL_PASSWORD"],
+        "database": config["MYSQL_DB"],
+    }
+
+
 class Database:
     """A connection pool that waits for a free connection instead of failing."""
 
     def __init__(self, config):
         self.size = config["MYSQL_POOL_SIZE"]
-        self.options = {
-            "host": config["MYSQL_HOST"],
-            "port": config["MYSQL_PORT"],
-            "user": config["MYSQL_USER"],
-            "password": config["MYSQL_PASSWORD"],
-            "database": config["MYSQL_DB"],
-        }
+        self.options = connection_options(config)
         self.pool = None
         self.lock = threading.Lock()
         self.free = threading.BoundedSemaphore(self.size)

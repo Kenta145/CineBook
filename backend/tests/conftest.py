@@ -22,7 +22,7 @@ sys.path.insert(0, str(BACKEND))
 
 from app import app as flask_app  # noqa: E402
 
-TABLES = ["bookings", "screenings", "agency_movies", "screens", "movies", "theaters", "agencies", "users"]
+TABLES = ["seat_holds", "bookings", "orders", "screenings", "agency_movies", "screens", "movies", "theaters", "agencies", "users"]
 PASSWORD = "correct-horse"
 
 
@@ -37,8 +37,8 @@ def connect(**extra):
     )
 
 
-def load_schema():
-    sql = (BACKEND / "init_db.sql").read_text().replace("cinema1", TEST_DB)
+def load_schema(path=BACKEND / "init_db.sql", database=TEST_DB):
+    sql = path.read_text().replace("cinema1", database)
     lines = [line.split("--")[0] for line in sql.splitlines()]
     connection = connect()
     cursor = connection.cursor()
@@ -136,7 +136,7 @@ class Venue:
             "start_time": start or at(),
             # The browser used to send this; the server must not depend on it.
             "end_time": "2099-01-01 00:00:00",
-            "price": "4.00",
+            "price": "250.00",
             **fields,
         }
         return self.agency.post("/agency/screenings", json=body)

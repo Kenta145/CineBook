@@ -41,6 +41,7 @@ test('book two seats from All Cities, see them, cancel them, log out', async () 
     const button = page.locator('.showtime-btn').last();
     const time = (await button.innerText()).trim();
     assert.match(time, /^(11:00 AM|03:00 PM|07:00 PM)$/, 'theater time, whatever the visitor time zone');
+    const screening = await button.getAttribute('data-screening-id');
     await button.click();
     await page.click('#proceed-to-seats-btn');
     await page.waitForSelector('.seat-row');
@@ -54,17 +55,35 @@ test('book two seats from All Cities, see them, cancel them, log out', async () 
         chosen.push(await seats.nth(index).getAttribute('data-seat-number'));
         await seats.nth(index).click();
     }
+    await page.click('#hold-seats-btn');
+    assert.match(await page.innerText('#hold-countdown'), /^(5:00|4:5\d)$/);
+
+    // Going back keeps the same seats selected.
+    await page.click('#change-seats-btn');
+    await page.waitForSelector('.seat-row');
+    assert.equal(await page.innerText('#selectedSeatsDisplay'), chosen.join(', '));
+
+    // Someone else sees them as taken.
+    const other = await openSite();
+    const status = await other.evaluate(async id => (await fetch(`/screenings/${id}/seats`)).json(), screening);
+    for (const seat of chosen) assert.ok(status.held.includes(seat));
+
+    await page.click('#hold-seats-btn');
     await page.click('#confirm-booking-btn');
     await page.waitForSelector('.ticket');
+    const reference = await page.innerText('.ticket-qr strong');
     const ticket = await page.innerText('.ticket-details');
-    assert.ok(ticket.includes(chosen.join(', ')) && ticket.includes(hour) && /#\d+, #\d+/.test(ticket), ticket);
+    assert.ok(ticket.includes(chosen.join(', ')) && ticket.includes(hour), ticket);
+    await page.waitForFunction(() => document.querySelector('.ticket-qr img').naturalWidth > 0);
 
     await page.click('.ticket-actions [data-page=bookings]');
-    for (const seat of chosen) {
-        const card = page.locator('.mgmt-card', { hasText: `Seats: ${seat}` }).first();
-        await card.locator('[data-action=cancelBooking]').click();
-        await card.waitFor({ state: 'detached' });
-    }
+    const card = page.locator('.mgmt-card', { hasText: reference });
+    assert.match(await card.innerText(), new RegExp(`Seats: ${chosen.join(', ')}`));
+    await card.locator('[data-action=openTicket]').click();
+    await page.waitForSelector('.ticket');
+    await page.click('.ticket-actions [data-page=bookings]');
+    await card.locator('[data-action=cancelBooking]').click();
+    await card.waitFor({ state: 'detached' });
 
     await page.click('[data-page=logout]');
     await page.waitForSelector('[data-action=openAuthModal]');
@@ -118,7 +137,7 @@ test('agency can schedule a show, and a clash is explained', async () => {
         await page.waitForFunction(() => document.querySelector('[name=screen_id]').options.length > 1);
         await page.selectOption('[name=screen_id]', { index: 1 });
         await page.fill('[name=start_time]', start);
-        await page.fill('[name=price]', '4');
+        await page.fill('[name=price]', '250');
         await page.click('#screening-form button');
     };
     const [date, time] = start.split('T');
@@ -132,4 +151,51 @@ test('agency can schedule a show, and a clash is explained', async () => {
     await page.click('.close-button');
     await card.locator('[data-action=deleteScreening]').click();
     await card.waitFor({ state: 'detached' });
+});
+
+test('seats go back on sale when the countdown runs out', async () => {
+    const page = await openSite();
+    await login(page, 'user', 'user@example.com');
+    await page.evaluate(() => {
+        const movie = { movie_id: 1, title: 'Any' };
+        renderCheckout(movie, { id: 1, time: '2030-01-01T10:00:00', price: 250, theaterName: 'T', capacity: 80 }, ['A1'], 1);
+    });
+    await page.waitForSelector('.seat-row');
+    assert.match(page.lastDialog, /no longer held/);
+});
+
+test('new theater: add a screen, then remove it', async () => {
+    const page = await openSite();
+    await login(page, 'agency', 'agency@example.com');
+    await page.click('[data-page=manageTheaters]');
+    await page.click('#add-btn');
+    const name = `Test Theater ${Date.now()}`;
+    await page.fill('#theater-form [name=name]', name);
+    await page.fill('#theater-form [name=address]', 'Somewhere');
+    await page.waitForFunction(() => document.querySelector('#modal-city-select').options.length > 1);
+    await page.selectOption('#modal-city-select', { index: 1 });
+    await page.click('#theater-form button');
+    const card = page.locator('.mgmt-card', { hasText: name });
+    await card.locator('[data-action=manageScreens]').click();
+    await page.waitForSelector('text=No screens yet');
+    await page.fill('#screen-capacity', '35');
+    await page.click('#screen-form button');
+    await page.waitForSelector('text=Screen 1 (35 seats)');
+    assert.equal(await page.inputValue('#screen-number'), '2');
+    await page.click('#screen-list .btn-danger');
+    await page.waitForSelector('text=No screens yet');
+    await page.click('.close-button');
+    await card.locator('[data-action=deleteTheater]').click();
+    await card.waitFor({ state: 'detached' });
+    assert.deepEqual(page.problems, []);
+});
+
+test('ticket check explains why a ticket is refused', async () => {
+    const page = await openSite();
+    await login(page, 'agency', 'agency@example.com');
+    await page.click('[data-page=checkTickets]');
+    await page.fill('#ticket-number', 'CB-<b>x</b>');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#check-in-result .error-message');
+    assert.match(await page.innerText('#check-in-result'), /Do not admit CB-<b>x<\/b>: No such ticket/);
 });

@@ -40,11 +40,11 @@ The project is designed as a clean, local-first web app with a static frontend s
 ```text
 .
 ├── index.html, styles.css, app.js   the site
-├── app.v2.js                        older version, not used by the site
 ├── backend/
 │   ├── app.py                       starts the server
 │   ├── cinebook/                    the API, one file per area
 │   ├── init_db.sql                  creates the database (deletes existing data)
+│   ├── migrate.py                   upgrades an older database, keeping its data
 │   ├── seed_demo.py                 adds demo accounts, movies and shows
 │   ├── seed_tmdb.py                 adds popular movies from TMDB
 │   └── tests/                       backend tests
@@ -59,7 +59,8 @@ The project is designed as a clean, local-first web app with a static frontend s
 - City-based movie discovery
 - Movie cards with posters and genres
 - Detailed movie pages with showtime selection
-- Seat booking flow for authenticated users
+- Seats held for 5 minutes during checkout
+- One booking for up to 10 seats, with a QR code ticket
 - Booking history page for logged-in users
 
 ### Agency Experience
@@ -69,6 +70,7 @@ The project is designed as a clean, local-first web app with a static frontend s
 - Screen management inside theaters
 - Movie catalog management
 - Screening scheduling and deletion
+- Ticket checks at the door, by number or barcode scanner
 
 ## Setup
 
@@ -97,6 +99,17 @@ python backend/app.py
 
 In PowerShell, load the database with `cmd /c "mysql -u root -p < backend\init_db.sql"`.
 Then open `http://127.0.0.1:5000`.
+
+### Upgrading an existing database
+
+If the server says the database is from an older version, back it up and run:
+
+```bash
+python backend/migrate.py
+```
+
+This keeps all accounts, shows and bookings, and converts ticket prices from
+dollars to rupees at the site's old rate of 83.
 
 ### Settings
 
@@ -127,7 +140,8 @@ Some of the core endpoints exposed by the backend:
 - `GET /movies/<movie_id>` (optional `?city_id=`)
 - `GET /movies/by_city/<city_id>`
 - `GET /cities`
-- `GET /screenings/<screening_id>/booked_seats`
+- `GET /screenings/<screening_id>/seats`
+- `POST /holds`, `DELETE /holds/<screening_id>`
 - `POST /user/register`
 - `POST /user/login`
 - `POST /agency/register`
@@ -135,10 +149,14 @@ Some of the core endpoints exposed by the backend:
 - `GET /session`
 - `POST /logout`
 - `POST /bookings`
+- `GET /bookings/<reference>`, `DELETE /bookings/<reference>`
+- `GET /bookings/<reference>/qr.svg`
+- `POST /agency/check-in`
 - `GET /user/bookings`
 
 ## Notes
 
+- Ticket prices are in rupees.
 - Show times are the theater's local time (India), and are sent without a time zone.
 - Login attempts are limited per address and per server process.
 - The application is intended for development and presentation purposes.

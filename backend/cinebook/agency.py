@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify, session
 from mysql.connector import errorcode
 from mysql.connector.errors import IntegrityError
 
-from . import clock
+from . import clock, tickets
 from .auth import login_required
 from .db import transaction
 from .errors import ApiError
@@ -14,6 +14,7 @@ from .validation import integer, json_body, local_datetime, optional_date, price
 blueprint = Blueprint("agency", __name__, url_prefix="/agency")
 
 DEFAULT_MOVIE_MINUTES = 120
+DOORS_OPEN = timedelta(hours=3)  # how long before a show its tickets are accepted
 
 
 def insert_unique(cursor, query, values, duplicate_message):
@@ -283,7 +284,7 @@ def delete_screening(screening_id):
             """SELECT scr.screening_id FROM screenings scr
                JOIN screens s ON scr.screen_id = s.screen_id
                JOIN theaters t ON s.theater_id = t.theater_id
-               WHERE scr.screening_id = %s AND t.agency_id = %s""",
+               WHERE scr.screening_id = %s AND t.agency_id = %s FOR UPDATE""",
             (screening_id, session["agency_id"]),
         )
         if not cursor.fetchone():
@@ -291,3 +292,31 @@ def delete_screening(screening_id):
         cursor.execute("DELETE FROM bookings WHERE screening_id = %s", (screening_id,))
         cursor.execute("DELETE FROM screenings WHERE screening_id = %s", (screening_id,))
     return jsonify(message="Screening and associated bookings deleted successfully!")
+
+
+# --- Tickets at the door ---
+
+
+@blueprint.post("/check-in")
+@login_required("agency")
+def check_in():
+    reference = text(json_body(), "reference", "Ticket number", max_length=50).upper()
+    now = clock.now()
+    with transaction() as cursor:
+        # Locked so that two people showing the same ticket cannot both get in.
+        cursor.execute("SELECT order_id FROM orders WHERE reference = %s FOR UPDATE", (reference,))
+        order = cursor.fetchone()
+        if not order:
+            raise ApiError(404, "No such ticket.")
+        found = tickets.find(
+            cursor, "o.order_id = %s AND t.agency_id = %s", order["order_id"], session["agency_id"]
+        )
+        if not found:
+            raise ApiError(404, "No such ticket.")
+        ticket = found[0]
+        if ticket["checked_in_at"]:
+            raise ApiError(409, f"This ticket was already used on {ticket['checked_in_at']:%d/%m/%Y at %H:%M}.")
+        if not ticket["start_time"] - DOORS_OPEN <= now <= ticket["end_time"]:
+            raise ApiError(409, f"This ticket is for {ticket['start_time']:%d/%m/%Y at %H:%M}.")
+        cursor.execute("UPDATE orders SET checked_in_at = %s WHERE order_id = %s", (now, order["order_id"]))
+    return jsonify(ticket)
