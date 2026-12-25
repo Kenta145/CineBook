@@ -62,7 +62,8 @@ jobs:
           docker compose up -d --build --wait
       - name: Site and database answer over HTTPS
         run: |
-          curl -kfsS https://localhost/api/healthz
+          # The web server needs a moment after starting to create its certificate.
+          curl -kfsS --retry 15 --retry-delay 1 --retry-all-errors https://localhost/api/healthz
           curl -kfsS https://localhost/ | grep CineBook
       - if: failure()
         run: docker compose logs
