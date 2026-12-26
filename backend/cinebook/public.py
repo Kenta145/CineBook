@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 
-from . import clock, formats, seats
+from . import clock, formats, reviews, seats
 from .db import transaction
 from .errors import ApiError
 
@@ -90,7 +90,9 @@ def movies():
         placeholders = ", ".join(["%s"] * len(days))
         cursor.execute(f"SELECT * FROM movies WHERE movie_id IN ({placeholders}) ORDER BY title", tuple(days))
         found = cursor.fetchall()
+        rated = reviews.ratings(cursor, list(days))
     for movie in found:
+        movie["rating"], movie["review_count"] = rated.get(movie["movie_id"], (None, 0))
         shows = days[movie["movie_id"]]
         movie["show_dates"] = [show["day"] for show in shows]
         movie["from_price"] = min(show["price"] for show in shows)

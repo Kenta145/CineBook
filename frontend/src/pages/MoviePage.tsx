@@ -7,6 +7,7 @@ import { Backdrop } from "../components/backdrop";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Card } from "../components/card";
+import { Reviews } from "../components/reviews";
 import { cn } from "../cn";
 import { languagesOf } from "../filters";
 import { dayParts, longDate, nowInIndia, rupees, time, version } from "../format";
@@ -62,6 +63,7 @@ export function MoviePage() {
               </section>
             )}
             <Showtimes movie={data} />
+            <Reviews key={data.movie_id} movieId={data.movie_id} title={data.title} />
           </div>
         </>
       )}

@@ -29,7 +29,7 @@ def test_nobody_can_sign_up_as_an_admin(client):
 @pytest.mark.parametrize(
     "method,path",
     [
-        ("get", "report"), ("get", "users"), ("get", "agencies"), ("get", "discounts"),
+        ("get", "report"), ("get", "users"), ("get", "agencies"), ("get", "discounts"), ("get", "reviews"),
         ("post", "discounts"), ("put", "users/1"), ("put", "agencies/1"), ("put", "discounts/1"),
     ],
 )

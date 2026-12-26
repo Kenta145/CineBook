@@ -10,6 +10,8 @@ export const time = (iso: string) =>
 
 export const longDate = (iso: string) => format(iso, { weekday: "long", day: "numeric", month: "long" });
 
+export const fullDate = (iso: string) => format(iso, { day: "numeric", month: "long", year: "numeric" });
+
 export const dayMonth = (iso: string) => format(iso, { day: "numeric", month: "short" });
 
 export const dateAndTime = (iso: string) =>

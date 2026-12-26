@@ -6,6 +6,7 @@ import { AgencyHeader, Nothing } from "../../components/agency-page";
 import { Badge } from "../../components/badge";
 import { Button } from "../../components/button";
 import { Card } from "../../components/card";
+import { Pager } from "../../components/pager";
 import { plural, rupees } from "../../format";
 import { ConfirmButton, ErrorNote, Field, formValues, Loaded, useAnnounce } from "../../ui";
 
@@ -82,7 +83,6 @@ function Accounts<T extends UserAccount | AgencyAccount>({ kind, query, search, 
       </form>
       <Loaded query={query}>
         {({ total, page_size, found }) => {
-          const pages = Math.max(1, Math.ceil(total / page_size));
           return (
             <>
               <p role="status" className="text-sm text-muted-foreground">
@@ -113,17 +113,7 @@ function Accounts<T extends UserAccount | AgencyAccount>({ kind, query, search, 
                   </li>
                 ))}
               </ul>
-              {pages > 1 && (
-                <nav aria-label="Pages" className="flex items-center justify-between gap-4">
-                  <Button variant="outline" className="min-h-10" disabled={page <= 1} onClick={() => go(words, page - 1)}>
-                    Previous
-                  </Button>
-                  <span className="text-sm">Page {page} of {pages}</span>
-                  <Button variant="outline" className="min-h-10" disabled={page >= pages} onClick={() => go(words, page + 1)}>
-                    Next
-                  </Button>
-                </nav>
-              )}
+              <Pager page={page} total={total} pageSize={page_size} onChange={(to) => go(words, to)} />
             </>
           );
         }}

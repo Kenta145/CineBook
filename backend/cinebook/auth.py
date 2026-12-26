@@ -1,3 +1,4 @@
+import hashlib
 import threading
 import time
 from collections import defaultdict, deque
@@ -50,21 +51,35 @@ def limit_attempts(view):
 
 # For each kind of account: how to say it, and a query for one that may use the site.
 ACCOUNTS = {
-    "user": ("a user", "SELECT user_id AS id, username AS name FROM users WHERE user_id = %s AND blocked_at IS NULL"),
+    "user": ("a user", "SELECT user_id AS id, username AS name, password FROM users WHERE user_id = %s AND blocked_at IS NULL"),
     "agency": (
-        "an agency", "SELECT agency_id AS id, name FROM agencies WHERE agency_id = %s AND blocked_at IS NULL"
+        "an agency", "SELECT agency_id AS id, name, password FROM agencies WHERE agency_id = %s AND blocked_at IS NULL"
     ),
-    "admin": ("an admin", "SELECT admin_id AS id, email AS name FROM admins WHERE admin_id = %s"),
+    "admin": ("an admin", "SELECT admin_id AS id, email AS name, password FROM admins WHERE admin_id = %s"),
 }
 
 
+def password_mark(stored):
+    """Changes with the password, so a login can tell that it is from before a change."""
+    return hashlib.sha256(stored.encode()).hexdigest()[:16]
+
+
+def remember(stored):
+    session["password_mark"] = password_mark(stored)
+
+
 def logged_in(kind):
-    """The account of this kind that is logged in. Asked every time, so that blocking works at once."""
+    """The account of this kind that is logged in.
+
+    Asked every time, so that blocking someone or changing a password works at once."""
     if f"{kind}_id" not in session:
         return None
     with transaction() as cursor:
         cursor.execute(ACCOUNTS[kind][1], (session[f"{kind}_id"],))
-        return cursor.fetchone()
+        account = cursor.fetchone()
+    if not account or password_mark(account.pop("password")) != session.get("password_mark"):
+        return None
+    return account
 
 
 def login_required(kind):
@@ -123,6 +138,7 @@ def find_account(query):
             if account.get("blocked_at"):
                 raise ApiError(403, "This account is blocked. Please contact CineBook.")
             session.clear()
+            remember(account["password"])
             return account
     raise ApiError(401, "Invalid email/username or password")
 

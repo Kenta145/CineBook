@@ -21,7 +21,20 @@ export type MovieSummary = Movie & {
   from_price: string;
   languages: string[]; // of the shows on sale, which can be dubbed
   formats: Format[];
+  rating: number | null;
+  review_count: number;
 };
+
+type OwnReview = { review_id: number; rating: number; text: string | null; created_at: string };
+export type Review = OwnReview & { name: string };
+export type MovieReviews = Page<Review> & {
+  average: number | null;
+  spread: number[]; // how many gave one star, two stars, ...
+  mine: OwnReview | null;
+  can_review: boolean;
+};
+export type AdminReview = Review & { movie_id: number; movie_title: string };
+export type Profile = { name: string; email: string };
 
 export type Format = "2D" | "3D" | "IMAX" | "4DX";
 export const FORMATS: Format[] = ["2D", "3D", "IMAX", "4DX"];
@@ -67,6 +80,7 @@ export type Booking = Version & {
   theater_address: string;
   seats: string[];
   seat_details: SeatDetail[];
+  my_rating: number | null;
 };
 
 export type Payment = {
@@ -194,6 +208,10 @@ export const queries = {
     query<MovieDetails>(`/movies/${encodeURIComponent(id)}${inCity(cityId)}`, "movie", id, cityId),
   show: (id: string) => query<ShowDetails>(`/screenings/${encodeURIComponent(id)}`, "show", id),
   seats: (id: string) => query<SeatStatus>(`/screenings/${encodeURIComponent(id)}/seats`, "seats", id),
+  reviews: (movieId: number, page: number) =>
+    query<MovieReviews>(`/movies/${movieId}/reviews?page=${page}`, "reviews", movieId, page),
+  profile: (kind: "user" | "agency") => query<Profile>(`/${kind}/profile`, "profile", kind),
+  adminReviews: (page: number) => query<Page<AdminReview>>(`/admin/reviews?page=${page}`, "admin", "reviews", page),
   bookings: () => query<Booking[]>("/user/bookings", "bookings"),
   booking: (reference: string) =>
     query<Booking>(`/bookings/${encodeURIComponent(reference)}`, "bookings", reference),

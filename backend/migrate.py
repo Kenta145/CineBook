@@ -13,7 +13,7 @@ from cinebook.tickets import new_reference
 
 import mysql.connector
 
-LATEST = 7
+LATEST = 8
 OLD_RUPEES_PER_DOLLAR = 83  # the rate the site used while prices were stored in dollars
 
 
@@ -52,6 +52,8 @@ def migrate(connection):
         add_formats(connection)
     if current_version(connection) < 7:
         add_admins(connection)
+    if current_version(connection) < 8:
+        add_reviews(connection)
 
 
 def prepare(connection):
@@ -290,6 +292,25 @@ def add_admins(connection):
                ADD FOREIGN KEY (discount_id) REFERENCES discounts(discount_id)"""
         )
     cursor.execute("INSERT INTO schema_version (version) VALUES (7)")
+    connection.commit()
+
+
+def add_reviews(connection):
+    cursor = connection.cursor(buffered=True)
+    cursor.execute(
+        """CREATE TABLE IF NOT EXISTS reviews (
+            review_id INT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT NOT NULL,
+            movie_id INT NOT NULL,
+            rating TINYINT NOT NULL,
+            text VARCHAR(1000) NULL,
+            created_at DATETIME NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+            FOREIGN KEY (movie_id) REFERENCES movies(movie_id) ON DELETE CASCADE,
+            UNIQUE (movie_id, user_id)
+        )"""
+    )
+    cursor.execute("INSERT INTO schema_version (version) VALUES (8)")
     connection.commit()
 
 

@@ -5,7 +5,7 @@ from flask import Flask
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import admin, agency, auth, bookings, config, db, discounts, errors, monitoring, payments, public, sales, site
+from . import admin, agency, auth, bookings, config, db, discounts, errors, monitoring, payments, profile, public, reviews, sales, site
 
 
 class JSONProvider(DefaultJSONProvider):
@@ -29,7 +29,7 @@ def create_app():
     monitoring.init_app(app, production=config.is_production())
     db.init_app(app)
     errors.init_app(app)
-    for module in (public, auth, bookings, payments, discounts, agency, sales, admin):
+    for module in (public, auth, bookings, payments, discounts, agency, sales, admin, reviews, profile):
         app.register_blueprint(module.blueprint, url_prefix="/api" + (module.blueprint.url_prefix or ""))
     app.register_blueprint(site.blueprint)
     return app

@@ -55,7 +55,7 @@ def test_upgrade_keeps_bookings_and_turns_dollars_into_rupees_once(old, db):
     assert is_current(connection)
 
     cursor.execute("SELECT version FROM schema_version")
-    assert [row["version"] for row in cursor.fetchall()] == [2, 3, 4, 5, 6, 7]
+    assert [row["version"] for row in cursor.fetchall()] == [2, 3, 4, 5, 6, 7, 8]
     cursor.execute("SELECT price FROM screenings")
     assert cursor.fetchone()["price"] == 332
     cursor.execute(

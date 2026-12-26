@@ -47,6 +47,13 @@ def integer(data, field, label, low=1, high=2**31 - 1, default=None, required=Tr
     return value
 
 
+def page_number():
+    page = request.args.get("page", default="1")
+    if not page.isdecimal() or not 1 <= int(page) <= 100000:
+        raise ApiError(400, "Page must be a number from 1.")
+    return int(page)
+
+
 def price(data, field, label="Price"):
     try:
         value = Decimal(str(data.get(field)))

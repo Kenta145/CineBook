@@ -8,6 +8,7 @@ USE cinema1;
 
 -- Drop tables if they exist to ensure a clean slate
 DROP TABLE IF EXISTS schema_version;
+DROP TABLE IF EXISTS reviews;
 DROP TABLE IF EXISTS payments;
 DROP TABLE IF EXISTS discounts;
 DROP TABLE IF EXISTS admins;
@@ -212,6 +213,19 @@ CREATE TABLE payments (
     FOREIGN KEY (discount_id) REFERENCES discounts(discount_id)
 );
 
+-- One per customer and movie
+CREATE TABLE reviews (
+    review_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    movie_id INT NOT NULL,
+    rating TINYINT NOT NULL, -- 1 to 5 stars
+    text VARCHAR(1000) NULL,
+    created_at DATETIME NOT NULL, -- or last changed
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    FOREIGN KEY (movie_id) REFERENCES movies(movie_id) ON DELETE CASCADE,
+    UNIQUE (movie_id, user_id)
+);
+
 -- Lets backend/migrate.py know what an existing database still needs
 CREATE TABLE schema_version (version INT NOT NULL);
-INSERT INTO schema_version (version) VALUES (7);
+INSERT INTO schema_version (version) VALUES (8);

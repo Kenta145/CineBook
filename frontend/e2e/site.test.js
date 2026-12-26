@@ -510,6 +510,77 @@ test("pages that need a login ask for it, and unknown addresses are explained", 
   await page.getByRole("heading", { name: "There is nothing at this address" }).waitFor();
 });
 
+describe("reviews and profile", () => {
+  test("someone who saw a movie reviews it, and the admin can remove that", async () => {
+    const page = await open("/tickets", { as: "user" });
+    await page.getByRole("tab", { name: /^Past/ }).click();
+    const past = page.locator("[data-testid=booking]", { hasText: "Paper Tigers" });
+    await past.getByRole("button", { name: "Rate this movie" }).click();
+    let dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio", { name: /^4 stars/ }).check({ force: true });
+    await page.keyboard.press("ArrowRight");
+    const words = `Seen it. <b>${Date.now()}</b>`;
+    await dialog.getByLabel("Your review").fill(words);
+    await dialog.getByRole("button", { name: "Save review" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await past.getByRole("img", { name: "5 out of 5 stars" }).waitFor();
+    await past.getByRole("button", { name: "Edit your review" }).waitFor();
+
+    await page.goto(`${SITE}/?q=paper+tigers`);
+    await page.locator(".movie-card").getByText(/Rated 4\.\d out of 5 in 4 reviews/).waitFor({ state: "attached" });
+    await page.locator(".movie-card").first().click();
+    const review = page.locator("[data-testid=review]", { hasText: words });
+    await review.getByRole("heading", { name: "demo", exact: true }).waitFor();
+
+    const admin = await open("/admin/reviews", { as: "admin" });
+    const listed = admin.locator("[data-testid=review]", { hasText: words });
+    await listed.getByRole("button", { name: /^Remove/ }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "Remove review" }).click();
+    await listed.waitFor({ state: "detached" });
+    await page.reload();
+    await page.getByRole("button", { name: "Write a review" }).waitFor();
+    assert.equal(await review.count(), 0);
+    assert.deepEqual([...page.problems, ...admin.problems], []);
+  });
+
+  test("visitors read reviews, and learn who can write one", async () => {
+    const page = await open("/?q=ocean+of+stars");
+    await page.locator(".movie-card").first().click();
+    await page.getByText("See it in IMAX if you can.").waitFor();
+    await page.getByText("once you have seen it").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Write a review" }).count(), 0);
+  });
+
+  test("name and password can be changed", async () => {
+    const page = await open("/register");
+    const name = `profile${Date.now()}`;
+    await page.getByLabel("Username").fill(name);
+    await page.getByLabel("Email").fill(`${name}@example.com`);
+    await page.getByLabel("Password", { exact: true }).fill("first-password");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByRole("button", { name: "Account" }).click();
+    await page.getByRole("menuitem", { name: "Profile" }).click();
+
+    const details = page.getByRole("form", { name: "Your details" });
+    await details.getByLabel("Username").fill(`${name}x`);
+    await details.getByLabel("Current password").fill("not-the-password");
+    await details.getByRole("button", { name: "Save details" }).click();
+    await details.getByRole("alert").getByText("current password is wrong").waitFor();
+    await details.getByLabel("Current password").fill("first-password");
+    await details.getByRole("button", { name: "Save details" }).click();
+    await page.getByText("Profile saved").waitFor();
+
+    const password = page.getByRole("form", { name: "Password" });
+    await password.getByLabel("Current password").fill("first-password");
+    await password.getByLabel("New password").fill("second-password");
+    await password.getByRole("button", { name: "Change password" }).click();
+    await page.getByText("Password changed").waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel("Username").inputValue(), `${name}x`);
+    assert.deepEqual(page.problems, []);
+  });
+});
+
 describe("admin", () => {
   const send = (page, method, path, body) =>
     page.evaluate(
@@ -675,6 +746,14 @@ describe("accessibility and phone layout", () => {
   check("add discount dialog", "/admin/discounts", { as: "admin" }, async (page) => {
     await page.getByRole("button", { name: "Add discount" }).click();
     await page.getByLabel("Percent off").waitFor();
+  });
+  check("admin reviews", "/admin/reviews", { as: "admin" }, (page) => page.locator("[data-testid=review]").first().waitFor());
+  check("profile", "/profile", { as: "user" }, (page) => page.getByLabel("Username").waitFor());
+  check("agency profile", "/manage/profile", { as: "agency" }, (page) => page.getByLabel("Agency name").waitFor());
+  check("review dialog", "/tickets", { as: "user" }, async (page) => {
+    await page.getByRole("tab", { name: /^Past/ }).click();
+    await page.getByRole("button", { name: /^(Rate this movie|Edit your review)$/ }).first().click();
+    await page.getByRole("button", { name: "Save review" }).waitFor();
   });
   check("admin login", "/login?as=admin");
   check("edit show dialog", "/manage/shows", { as: "agency" }, async (page) => {

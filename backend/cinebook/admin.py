@@ -7,7 +7,7 @@ from . import clock, sales
 from .auth import login_required
 from .db import transaction
 from .errors import ApiError
-from .validation import json_body
+from .validation import json_body, page_number
 
 blueprint = Blueprint("admin", __name__, url_prefix="/admin")
 log = logging.getLogger("cinebook.admin")
@@ -43,13 +43,11 @@ def report():
 
 def search(table, name, columns):
     """One page of accounts whose name or email contains the search text."""
-    page = request.args.get("page", default="1")
-    if not page.isdecimal() or not 1 <= int(page) <= 100000:
-        raise ApiError(400, "Page must be a number from 1.")
+    page = page_number()
     words = request.args.get("q", "").strip()[:255]
     # INSTR instead of LIKE, so that % and _ are ordinary characters.
     condition = f"(%(words)s = '' OR INSTR(LOWER(x.{name}), LOWER(%(words)s)) OR INSTR(LOWER(x.email), LOWER(%(words)s)))"
-    values = {"words": words, "size": PAGE_SIZE, "skip": (int(page) - 1) * PAGE_SIZE}
+    values = {"words": words, "size": PAGE_SIZE, "skip": (page - 1) * PAGE_SIZE}
     with transaction() as cursor:
         cursor.execute(f"SELECT COUNT(*) AS total FROM {table} x WHERE {condition}", {"words": words})
         total = cursor.fetchone()["total"]

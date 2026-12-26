@@ -22,7 +22,7 @@ sys.path.insert(0, str(BACKEND))
 
 from app import app as flask_app  # noqa: E402
 
-TABLES = ["payments", "discounts", "admins", "seat_holds", "bookings", "orders", "screenings", "agency_movies", "screens", "movies", "theaters", "agencies", "users"]
+TABLES = ["reviews", "payments", "discounts", "admins", "seat_holds", "bookings", "orders", "screenings", "agency_movies", "screens", "movies", "theaters", "agencies", "users"]
 PASSWORD = "correct-horse"
 
 

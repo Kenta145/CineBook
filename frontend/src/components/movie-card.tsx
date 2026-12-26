@@ -5,6 +5,7 @@ import { languagesOf } from "../filters";
 import { dayMonth, rupees } from "../format";
 import { Poster } from "../Poster";
 import { Badge } from "./badge";
+import { Rating } from "./stars";
 
 const GRID = "grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4 xl:grid-cols-5";
 
@@ -48,6 +49,7 @@ export function MovieCard({ movie, days }: { movie: Movie | MovieSummary; days?:
       <div className="flex flex-1 flex-col p-3 md:p-4">
         <h3 className="mb-1 line-clamp-2 text-base leading-snug font-semibold">{movie.title}</h3>
         <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+          {onSale && movie.rating !== null && <Rating rating={movie.rating} count={movie.review_count} />}
           {movie.genre && <span>{movie.genre}</span>}
           {movie.duration_minutes && (
             <span className="flex items-center gap-1">

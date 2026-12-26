@@ -8,6 +8,8 @@ import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Card } from "../components/card";
 import { Fact, NewTime, SeatChips } from "../components/facts";
+import { ReviewButton } from "../components/reviews";
+import { Stars } from "../components/stars";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/tabs";
 import { dateAndTime, longDate, nowInIndia, plural, rupees, time, version } from "../format";
 import { Poster } from "../Poster";
@@ -132,6 +134,16 @@ function BookingCard({ booking, now }: { booking: Booking; now: string }) {
                 <strong className="text-lg">{rupees(booking.total)}</strong>
               </p>
             </div>
+            {isPast && (
+              <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
+                {booking.my_rating && <Stars rating={booking.my_rating} />}
+                <ReviewButton
+                  movieId={booking.movie_id}
+                  title={booking.movie_title}
+                  label={booking.my_rating ? "Edit your review" : "Rate this movie"}
+                />
+              </div>
+            )}
             {cancellable && (
               <div className="flex justify-end border-t pt-4">
                 <ConfirmButton

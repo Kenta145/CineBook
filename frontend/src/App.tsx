@@ -11,6 +11,7 @@ import {
   type LucideIcon,
   ScanLine,
   ShieldCheck,
+  Star,
   Store,
   Ticket,
   User,
@@ -37,6 +38,7 @@ import { CheckoutPage } from "./pages/CheckoutPage";
 import { MoviePage } from "./pages/MoviePage";
 import { MoviesPage } from "./pages/MoviesPage";
 import { PaymentPage } from "./pages/PaymentPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { SeatsPage } from "./pages/SeatsPage";
 import { TicketPage } from "./pages/TicketPage";
 import { TicketsPage } from "./pages/TicketsPage";
@@ -46,6 +48,7 @@ import { Loaded, PageTitle, useAnnounce } from "./ui";
 // Customers never need these, so they are only loaded for agencies and admins.
 const AdminReportPage = lazy(() => import("./pages/admin/AdminReportPage").then((m) => ({ default: m.AdminReportPage })));
 const DiscountsPage = lazy(() => import("./pages/admin/DiscountsPage").then((m) => ({ default: m.DiscountsPage })));
+const ReviewsPage = lazy(() => import("./pages/admin/ReviewsPage").then((m) => ({ default: m.ReviewsPage })));
 const UsersPage = lazy(() => import("./pages/admin/AccountsPages").then((m) => ({ default: m.UsersPage })));
 const AgenciesPage = lazy(() => import("./pages/admin/AccountsPages").then((m) => ({ default: m.AgenciesPage })));
 const CheckInPage = lazy(() => import("./pages/manage/CheckInPage").then((m) => ({ default: m.CheckInPage })));
@@ -70,6 +73,7 @@ export function App() {
           <Route path="pay/:reference" element={<PaymentPage />} />
           <Route path="tickets" element={<TicketsPage />} />
           <Route path="tickets/:reference" element={<TicketPage />} />
+          <Route path="profile" element={<ProfilePage kind="user" />} />
         </Route>
         <Route path="manage" element={<Require kind="agency" />}>
           <Route index element={<DashboardPage />} />
@@ -77,12 +81,14 @@ export function App() {
           <Route path="theaters" element={<ManageTheatersPage />} />
           <Route path="movies" element={<ManageMoviesPage />} />
           <Route path="check-in" element={<CheckInPage />} />
+          <Route path="profile" element={<ProfilePage kind="agency" />} />
         </Route>
         <Route path="admin" element={<Require kind="admin" />}>
           <Route index element={<AdminReportPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="agencies" element={<AgenciesPage />} />
           <Route path="discounts" element={<DiscountsPage />} />
+          <Route path="reviews" element={<ReviewsPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>
@@ -139,6 +145,7 @@ const ADMIN: Destination[] = [
   { to: "/admin/users", icon: Users, label: "Users" },
   { to: "/admin/agencies", icon: Building2, label: "Agencies" },
   { to: "/admin/discounts", icon: BadgePercent, label: "Discounts" },
+  { to: "/admin/reviews", icon: Star, label: "Reviews" },
 ];
 const CUSTOMER: Destination[] = [
   { to: "/", icon: Clapperboard, label: "Movies", end: true },
@@ -285,6 +292,8 @@ function AccountMenu({ name }: { name: string }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const announce = useAnnounce();
+  const { data: session } = useQuery(queries.session());
+  const profile = session?.user ? "/profile" : session?.agency ? "/manage/profile" : null;
   const logOut = async () => {
     try {
       await post("/logout");
@@ -306,6 +315,11 @@ function AccountMenu({ name }: { name: string }) {
       <DropdownMenuContent>
         <DropdownMenuLabel className="px-2 py-1.5 text-sm font-medium break-words">{name}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {profile && (
+          <DropdownMenuItem onSelect={() => navigate(profile)}>
+            <User aria-hidden="true" /> Profile
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => navigate("/")}>
           <Clapperboard aria-hidden="true" /> See movies
         </DropdownMenuItem>

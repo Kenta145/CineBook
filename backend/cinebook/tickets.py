@@ -37,7 +37,9 @@ def find(cursor, condition, *values):
         f"""SELECT o.order_id, o.reference, o.total, o.discount, o.created_at, o.checked_in_at, o.rescheduled_from,
                    scr.screening_id, scr.start_time, scr.end_time, scr.format, scr.language, s.screen_number,
                    scr.movie_id, m.title AS movie_title, m.genre, m.poster_url,
-                   t.name AS theater_name, t.address AS theater_address
+                   t.name AS theater_name, t.address AS theater_address,
+                   (SELECT r.rating FROM reviews r
+                    WHERE r.user_id = o.user_id AND r.movie_id = scr.movie_id) AS my_rating
             FROM orders o
             JOIN screenings scr ON o.screening_id = scr.screening_id
             JOIN movies m ON scr.movie_id = m.movie_id

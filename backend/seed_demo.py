@@ -41,6 +41,17 @@ THEATERS = [
     ("Galaxy Powai", "Central Avenue, Powai", "Mumbai", ((70, "2D,3D"),)),
     ("Galaxy Park Street", "Park Street", "Kolkata", ((60, "2D"),)),
 ]
+# username, position in MOVIES, stars, text
+REVIEWS = [
+    ("demo_asha", 4, 5, "I laughed until the interval and then some. The clerks are perfect."),
+    ("demo_ravi", 4, 4, "Very funny first half, slower second half."),
+    ("demo_meera", 4, 4, None),
+    ("demo_asha", 0, 4, "Tense from the first minute. Sit near the back."),
+    ("demo_kabir", 0, 3, "Good idea, but the ending is rushed."),
+    ("demo_ravi", 1, 5, "See it in IMAX if you can."),
+    ("demo_meera", 2, 5, "The last concert scene alone is worth the ticket."),
+    ("demo_kabir", 7, 4, "A very polite robbery indeed."),
+]
 START_HOURS = (11, 15, 19)
 DAYS = 7
 
@@ -61,7 +72,7 @@ def seed():
             return
 
         password = generate_password_hash(PASSWORD)
-        insert("INSERT INTO users (username, email, password) VALUES ('demo', 'user@example.com', %s)", password)
+        user_id = insert("INSERT INTO users (username, email, password) VALUES ('demo', 'user@example.com', %s)", password)
         insert("INSERT INTO admins (email, password) VALUES ('admin@example.com', %s)", password)
         insert(
             "INSERT INTO discounts (code, percent, max_uses, created_at) VALUES ('WELCOME10', 10, 500, %s)", clock.now()
@@ -135,6 +146,33 @@ def seed():
                                 "UPDATE orders SET created_at = %s WHERE reference = %s",
                                 (clock.now() - timedelta(days=turn * 5 % 21), booking["reference"]),
                             )
+
+        # The demo customer saw one movie two days ago, so there is something to review.
+        movie_id, minutes, language = movies[4]
+        cursor.execute("SELECT MIN(screen_id) AS screen_id FROM screens")
+        start = datetime.combine(clock.now().date() - timedelta(days=2), time(START_HOURS[-1]))
+        screening_id = insert(
+            """INSERT INTO screenings (movie_id, screen_id, start_time, end_time, price, premium_price,
+                                       recliner_price, language)
+               VALUES (%s, %s, %s, %s, 250, 350, 500, %s)""",
+            movie_id, cursor.fetchone()["screen_id"], start, start + timedelta(minutes=minutes), language,
+        )
+        seen = [{"seat": seat, "category": "regular", "price": 250} for seat in ("C5", "C6")]
+        booking = tickets.create(cursor, user_id, screening_id, seen, 500)
+        cursor.execute(
+            "UPDATE orders SET created_at = %s WHERE reference = %s", (start - timedelta(days=1), booking["reference"])
+        )
+        for number, (reviewer, movie, stars, words) in enumerate(REVIEWS):
+            cursor.execute("SELECT user_id FROM users WHERE username = %s", (reviewer,))
+            found = cursor.fetchone()
+            reviewer_id = found["user_id"] if found else insert(
+                "INSERT INTO users (username, email, password) VALUES (%s, %s, %s)",
+                reviewer, f"{reviewer}@example.com", generate_password_hash(secrets.token_hex(16)),
+            )
+            insert(
+                "INSERT INTO reviews (user_id, movie_id, rating, text, created_at) VALUES (%s, %s, %s, %s, %s)",
+                reviewer_id, movies[movie][0], stars, words, clock.now() - timedelta(days=number + 1, hours=number * 5),
+            )
     print(f"Demo data added. Log in as user@example.com, agency@example.com or (at /admin) admin@example.com, password: {PASSWORD}")
 
 

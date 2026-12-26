@@ -70,6 +70,8 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Simulated payments, with refunds shown under My tickets
 - One booking for up to 10 seats, with a QR code ticket
 - Booking history page for logged-in users
+- Star ratings and reviews, by people who have seen the movie
+- A profile page to change name, email and password
 
 ### Agency Experience
 
@@ -88,6 +90,7 @@ The project is designed as a clean, local-first web app with a React frontend se
 - Sales report across all agencies
 - Search users and agencies, and block or unblock them
 - Discount codes with a percent or amount, dates and a limit
+- The latest reviews, with a button to remove them
 
 Admins cannot sign up on the site. This command adds one, or changes an admin's password:
 
@@ -201,7 +204,10 @@ All addresses start with `/api`. Some of the core ones:
 - `GET /admin/users`, `PUT /admin/users/<id>`
 - `GET /admin/agencies`, `PUT /admin/agencies/<id>`
 - `GET /admin/discounts`, `POST /admin/discounts`, `PUT /admin/discounts/<id>`
+- `GET /admin/reviews`, `DELETE /admin/reviews/<id>`
 - `POST /discounts/check`
+- `GET /movies/<id>/reviews`, `PUT /movies/<id>/review`, `DELETE /movies/<id>/review`
+- `GET /user/profile`, `PUT /user/profile`, `PUT /user/password`, and the same for `/agency`
 - `POST /agency/check-in`
 - `GET /user/bookings`
 
